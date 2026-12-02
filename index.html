@@ -1494,7 +1494,7 @@ async function syncWriteList(R) {
 }
 // --- sincronização (3 vias: base = última versão partilhada conhecida neste browser) ---
 async function syncNow(why) {
-  if (typeof DB === 'undefined' || !DB || !DB.rows) return;
+  if (typeof DB === 'undefined' || !DB || !DB.rows) { clearTimeout(SYNC.wait); SYNC.wait = setTimeout(() => syncNow(why), 2000); return; } // espera que os dados (Excel) estejam carregados
   if (SYNC.busy) { SYNC.again = true; return; } SYNC.busy = true;
   try {
     const baseS = store.get('mdp-sync-base', null); const first = !baseS; const base = baseS || {}; const L = syncLocal(); const now = Date.now(); const who = syncWho();
