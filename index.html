@@ -179,7 +179,7 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
     <input id="ctlIn" type="file" webkitdirectory hidden>
   </div>
 </header>
-<nav class="tabs" aria-label="Separadores"><button type="button" data-tab="home">Início</button><button type="button" data-tab="sim">Simulador</button><button type="button" data-tab="panel">Painel de alocações</button><button type="button" data-tab="aloc">Alocações</button><button type="button" data-tab="angus">Programação de cargas</button><button type="button" data-tab="efe">Efetivo (listagem)</button></nav>
+<nav class="tabs" aria-label="Separadores"><button type="button" data-tab="home">Início</button><button type="button" data-tab="sim">Simulador</button><button type="button" data-tab="panel">Painel de alocações</button><button type="button" data-tab="aloc">Alocações</button><button type="button" data-tab="angus">Programação de cargas</button><button type="button" data-tab="efe">Efetivo (listagem)</button><button type="button" data-tab="campo">Folhas de campo</button></nav>
 <div id="loading"><div>A ler o ficheiro de alocação… pode demorar alguns segundos.</div></div>
 
 <main id="homeMain" hidden style="flex-direction:column;align-items:stretch">
@@ -281,6 +281,15 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="aClear">Limpar datas escritas</button><button type="button" class="btn dark" id="aExp">Exportar (Excel)</button></div></div>
   <div class="card" style="width:100%;padding:14px 18px;gap:6px"><span class="lbl">Colunas visíveis · clique para ocultar ou mostrar</span><div class="chips" id="aColChips"></div><style id="aColStyle"></style></div>
   <div id="aSections" style="display:flex;flex-direction:column;gap:18px;width:100%"></div>
+</main>
+<main id="campoMain" hidden style="flex-direction:column;align-items:stretch">
+  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;width:100%"><div><h1 style="font-size:28px">Folhas de campo · separação por alocação</h1><p class="note" style="font-size:14px;margin:6px 0 0">Escolha as alocações a separar. A folha sai por parque, para imprimir (PDF), e o ficheiro CSV leva cada animal com a sua alocação, para importar na balança.</p></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div class="f" style="gap:2px"><label for="fcDate" style="font-size:12px">Data de saída (peso previsto)</label><input id="fcDate" type="date"></div><button type="button" class="btn" id="fcClear">Limpar escolha</button><button type="button" class="btn" id="fcPdf">Folha de campo (PDF)</button><button type="button" class="btn dark" id="fcCsv">CSV para a balança</button></div></div>
+  <div class="card" style="width:100%;gap:10px" id="fcList"></div>
+  <div class="card" style="width:100%;gap:6px;padding:12px 16px"><span class="lbl">Colunas do CSV para a balança (pela ordem indicada)</span><div class="chips" id="fcCols"></div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center"><label class="note" style="display:inline-flex;gap:6px;align-items:center">Separador <select id="fcSep" style="width:auto"><option value=";">; (ponto e vírgula)</option><option value=",">, (vírgula)</option><option value="tab">Tabulação</option></select></label><label class="note" style="display:inline-flex;gap:6px;align-items:center"><input id="fcHead" type="checkbox" style="width:16px;height:16px;margin:0;accent-color:#247305"> Primeira linha com os nomes das colunas</label></div></div>
+  <div id="fcSum" class="note" style="font-size:14px"></div>
+  <div id="fcOut" style="display:flex;flex-direction:column;gap:14px;width:100%"></div>
 </main>
 <main id="efeMain" hidden style="flex-direction:column;align-items:stretch">
   <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;width:100%"><div><h1 style="font-size:28px">Efetivo · listagem de todos os animais</h1><p class="note" style="font-size:14px;margin:6px 0 0">Como no Excel: clique no título de uma coluna (▾) para ordenar e escolher os valores a mostrar. Cada lista só mostra os valores que restam com os outros filtros. Nos números e datas também pode escrever condições: <strong>&gt;400</strong>, <strong>400-500</strong>, <strong>&gt;01-12-2026</strong>.</p></div>
@@ -974,8 +983,9 @@ function render() {
   store.set('mdp-criterios-v1', S);
   const tab = S.tab || 'home';
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
-  $('simMain').hidden = tab !== 'sim'; $('panelMain').hidden = tab !== 'panel'; $('panelMain').style.display = tab === 'panel' ? 'flex' : 'none'; $('angusMain').hidden = tab !== 'angus'; $('angusMain').style.display = tab === 'angus' ? 'flex' : 'none'; $('homeMain').hidden = tab !== 'home'; $('homeMain').style.display = tab === 'home' ? 'flex' : 'none'; $('alocMain').hidden = tab !== 'aloc'; $('alocMain').style.display = tab === 'aloc' ? 'flex' : 'none'; $('efeMain').hidden = tab !== 'efe'; $('efeMain').style.display = tab === 'efe' ? 'flex' : 'none';
+  $('simMain').hidden = tab !== 'sim'; $('panelMain').hidden = tab !== 'panel'; $('panelMain').style.display = tab === 'panel' ? 'flex' : 'none'; $('angusMain').hidden = tab !== 'angus'; $('angusMain').style.display = tab === 'angus' ? 'flex' : 'none'; $('homeMain').hidden = tab !== 'home'; $('homeMain').style.display = tab === 'home' ? 'flex' : 'none'; $('alocMain').hidden = tab !== 'aloc'; $('alocMain').style.display = tab === 'aloc' ? 'flex' : 'none'; $('efeMain').hidden = tab !== 'efe'; $('efeMain').style.display = tab === 'efe' ? 'flex' : 'none'; $('campoMain').hidden = tab !== 'campo'; $('campoMain').style.display = tab === 'campo' ? 'flex' : 'none';
   if (tab === 'efe') { renderEfe(); return; }
+  if (tab === 'campo') { renderCampo(); return; }
   if (tab === 'aloc') { renderAloc(); return; }
   if (tab === 'home') { renderHome(); return; }
   if (tab === 'angus') { renderAngus(); return; }
@@ -1555,6 +1565,82 @@ $('syncNowBtn').onclick = () => syncNow('manual');
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - SYNC.last > 20000) syncNow('voltar'); });
 setInterval(() => { if (!document.hidden) syncNow('periódico'); }, 60000);
 setTimeout(() => syncNow('abrir'), 2500);
+
+// ---------- Folhas de campo: separação por alocação (PDF para o parque + CSV para a balança) ----------
+const FC = Object.assign({ sel: [], date: '', sep: ';', head: true, cols: ['sia', 'vid', 'aloc', 'parque', 'sexo', 'peso'] }, store.get('mdp-campo-v1', {}));
+const fcSave = () => store.set('mdp-campo-v1', FC);
+const FC_COLS = [['sia', 'N.º SIA', (a) => 'PT' + a.id], ['vid', 'Últimos 5 dígitos', (a) => String(a.id).slice(-5)], ['aloc', 'Alocação', (a, x) => x.label], ['parque', 'Parque', (a) => a.g], ['sexo', 'Sexo', (a) => (a.m ? 'M' : 'F')], ['raca', 'Raça', (a) => a.breed], ['idade', 'Idade (meses)', (a, x, L) => (a.b > 0 ? months(a.b, L) : '')], ['ultpeso', 'Última pesagem (kg)', (a) => a.w || ''], ['peso', 'Peso previsto à saída (kg)', (a, x, L) => kgAt(a, L) || ''], ['farm', 'Exploração', (a) => a.farm]];
+function fcSources() {
+  const byId = {}; DB.rows.forEach((a) => { byId[a.id] = a; }); const out = [];
+  reservas.forEach((r) => out.push({ key: 'R:' + r.id, label: r.name, kind: 'Bloqueada', date: dayOfCell(r.date) > 0 ? dayOfCell(r.date) : null, ids: r.ids.filter((id) => byId[id]) }));
+  deals.forEach((d) => out.push({ key: 'D:' + d.id, label: d.name, kind: 'Vendida (app)', date: dayOfCell(d.date) > 0 ? dayOfCell(d.date) : null, ids: d.ids.filter((id) => byId[id]) }));
+  const g = {}; DB.rows.forEach((a) => { const n = String(a.alloc).trim(); if (!n || n === '(sem alocação)') return; (g[n] = g[n] || []).push(a.id); });
+  const secOf = {}; (DB.qsec || []).forEach(([n, s]) => { secOf[n] = s; });
+  Object.keys(g).sort((x, y) => x.localeCompare(y, 'pt')).forEach((n) => { const info = typeof allocDateInfo === 'function' ? allocDateInfo(n) : null; out.push({ key: 'A:' + n, label: n, kind: 'Ficheiro' + (secOf[n] ? ' · ' + secOf[n] : ''), date: info && info.d ? info.d : null, ids: g[n] }); });
+  return { out, byId };
+}
+function fcData() {
+  const { out, byId } = fcSources(); const chosen = out.filter((x) => FC.sel.indexOf(x.key) >= 0);
+  const d0 = FC.date ? Math.floor(Date.parse(FC.date) / DAY) : NaN; const L = isFinite(d0) ? d0 : ((chosen.find((x) => x.date) || {}).date || TODAY);
+  const rows = []; chosen.forEach((x) => x.ids.forEach((id) => rows.push({ a: byId[id], x })));
+  const cnt = {}; rows.forEach((r) => { cnt[r.a.id] = (cnt[r.a.id] || 0) + 1; });
+  rows.sort((p, q) => String(p.a.g).localeCompare(String(q.a.g), 'pt', { numeric: true }) || String(p.a.id).localeCompare(String(q.a.id)) || p.x.label.localeCompare(q.x.label, 'pt'));
+  return { out, chosen, rows, L, dup: Object.keys(cnt).filter((k) => cnt[k] > 1).length };
+}
+function renderCampo() {
+  if (!DB) return; const { out, chosen, rows, L, dup } = fcData();
+  $('fcDate').value = FC.date || iso(L);
+  $('fcList').innerHTML = ['Bloqueada', 'Vendida (app)', 'Ficheiro'].map((k) => { const xs = out.filter((x) => x.kind.indexOf(k) === 0); if (!xs.length) return '';
+    return `<div class="f"><span class="lbl">${k === 'Ficheiro' ? 'Alocações do ficheiro da Alexandra' : k === 'Bloqueada' ? 'Alocações bloqueadas' : 'Negócios fechados na app'}</span><div class="chips">${xs.map((x) => `<button type="button" data-fc="${esc(x.key)}" aria-pressed="${FC.sel.indexOf(x.key) >= 0}">${esc(x.label)} (${nf(x.ids.length)})</button>`).join('')}</div></div>`; }).join('');
+  $('fcCols').innerHTML = FC_COLS.map(([k, l]) => `<button type="button" data-fccol="${k}" aria-pressed="${FC.cols.indexOf(k) >= 0}">${esc(l)}</button>`).join('');
+  $('fcSep').value = FC.sep; $('fcHead').checked = !!FC.head;
+  const pens = {}; rows.forEach((r) => { (pens[r.a.g] = pens[r.a.g] || []).push(r); });
+  const nM = rows.filter((r) => r.a.m).length;
+  $('fcSum').innerHTML = chosen.length ? `<strong>${nf(rows.length)}</strong> animais a separar · ${nf(nM)} M · ${nf(rows.length - nM)} F · ${nf(Object.keys(pens).length)} parques · peso previsto a ${fmt(L)}${dup ? ` · <span class="chip c-am">${nf(dup)} animais estão em mais do que uma alocação escolhida</span>` : ''}` : 'Escolha uma ou mais alocações acima.';
+  $('fcOut').innerHTML = Object.keys(pens).map((g) => { const rs = pens[g]; const m = rs.filter((r) => r.a.m).length;
+    return `<section class="seccard"><div class="sh" style="background:#F3E6E4;color:#4A0E0E"><span class="mono">${esc(g)}</span><span style="font-weight:600">${nf(rs.length)} animais · ${nf(m)} M · ${nf(rs.length - m)} F</span></div><div class="tablewrap"><table style="min-width:640px"><thead><tr><th></th><th>N.º SIA</th><th>Últimos 5</th><th>Sexo</th><th>Raça</th><th class="num">Peso previsto</th><th>Alocação</th></tr></thead><tbody>${rs.map((r) => `<tr><td>☐</td><td class="mono">PT${r.a.id}</td><td class="mono"><strong>${String(r.a.id).slice(-5)}</strong></td><td>${r.a.m ? 'M' : 'F'}</td><td>${esc(r.a.breed)}</td><td class="num">${kgAt(r.a, L) ? nf(kgAt(r.a, L)) : '—'}</td><td>${esc(r.x.label)}</td></tr>`).join('')}</tbody></table></div></section>`; }).join('');
+}
+function fcCsv() {
+  const { chosen, rows, L } = fcData(); if (!rows.length) return;
+  const cols = FC_COLS.filter(([k]) => FC.cols.indexOf(k) >= 0); const sep = FC.sep === 'tab' ? '\t' : FC.sep;
+  const qq = (v) => { const s = String(v == null ? '' : v); return s.indexOf(sep) >= 0 || /["\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lines = (FC.head ? [cols.map(([, l]) => qq(l)).join(sep)] : []).concat(rows.map((r) => cols.map(([, , f]) => qq(f(r.a, r.x, L))).join(sep)));
+  const name = 'Balanca_' + (chosen.length === 1 ? chosen[0].label : chosen.length + '_alocacoes').replace(/[^\wÀ-ſ-]+/g, '_').replace(/_+/g, '_').slice(0, 50) + '_' + fmt(L) + '.csv';
+  const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function fcPdf() {
+  const { chosen, rows, L } = fcData(); if (!rows.length) return;
+  const pens = {}; rows.forEach((r) => { (pens[r.a.g] = pens[r.a.g] || []).push(r); });
+  const title = 'Folha_campo_' + (chosen.length === 1 ? chosen[0].label : chosen.length + '_alocacoes').replace(/[^\wÀ-ſ-]+/g, '_').replace(/_+/g, '_').slice(0, 50) + '_' + fmt(L);
+  const logo = (document.querySelector('.hbrand img') || {}).src || ''; const nM = rows.filter((r) => r.a.m).length;
+  const secs = Object.keys(pens).map((g) => { const rs = pens[g]; const m = rs.filter((r) => r.a.m).length;
+    return `<div class="pen"><h2><span class="mono">${esc(g)}</span> <span class="n">${nf(rs.length)} animais · ${nf(m)} M · ${nf(rs.length - m)} F</span></h2><table><thead><tr><th class="c">✓</th><th>N.º SIA</th><th>Últimos 5</th><th>Sexo</th><th>Raça</th><th class="r">Peso prev.</th><th>Alocação</th><th class="obs">Observações</th></tr></thead><tbody>${rs.map((r) => `<tr><td class="c">☐</td><td class="mono">PT${r.a.id}</td><td class="mono big">${String(r.a.id).slice(-5)}</td><td>${r.a.m ? 'M' : 'F'}</td><td>${esc(r.a.breed)}</td><td class="r">${kgAt(r.a, L) ? nf(kgAt(r.a, L)) : '—'}</td><td>${esc(r.x.label)}</td><td class="obs"></td></tr>`).join('')}</tbody></table></div>`; }).join('');
+  const html = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+  @page{size:A4;margin:12mm}body{font-family:Inter,Segoe UI,Arial,sans-serif;color:#1F2A24;font-size:10.5px;margin:0}
+  .h{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #4A0E0E;padding-bottom:6px;margin-bottom:8px}.h img{height:34px}
+  h1{font-size:16px;color:#4A0E0E;margin:0}.sub{color:#5C6660;margin:2px 0 0}
+  .pen{page-break-inside:auto;margin-bottom:10px}h2{font-size:13px;margin:8px 0 4px;color:#4A0E0E;border-bottom:1.5px solid #CFC8BC;padding-bottom:2px;page-break-after:avoid}h2 .n{font-weight:400;color:#5C6660;font-size:11px}
+  table{width:100%;border-collapse:collapse}th{text-align:left;font-size:9.5px;color:#5C6660;padding:3px 5px;border-bottom:1px solid #CFC8BC}td{padding:3px 5px;border-bottom:1px solid #ECE7DF}
+  .c{width:14px;font-size:13px;text-align:center}.mono{font-family:Consolas,monospace}.big{font-size:13px;font-weight:700}.r{text-align:right}.obs{width:22%}tr{page-break-inside:avoid}thead{display:table-header-group}
+  .k{background:#F4F1EC;border-radius:5px;padding:6px 8px;margin-bottom:6px}.f{margin-top:10px;color:#5C6660;font-size:9px}</style></head><body>
+  <div class="h"><div><h1>Folha de campo · separação</h1><p class="sub">${esc(chosen.map((x) => x.label).join(' + '))} · saída ${fmt(L)} · gerada a ${fmt(TODAY)}</p></div>${logo ? `<img src="${logo}" alt="Monte do Pasto">` : ''}</div>
+  <div class="k">A separar: <b>${nf(rows.length)}</b> animais (${nf(nM)} M · ${nf(rows.length - nM)} F) em <b>${nf(Object.keys(pens).length)}</b> parques. Responsável: ______________________ Data: ___/___/______</div>
+  ${secs}<p class="f">Monte do Pasto · Master Allocation · ${esc(DB.source)}</p></body></html>`;
+  let fr = document.getElementById('pdfFrame'); if (fr) fr.remove();
+  fr = document.createElement('iframe'); fr.id = 'pdfFrame'; fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(fr);
+  const d = fr.contentWindow.document; d.open(); d.write(html); d.close();
+  const old = document.title; document.title = title;
+  setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } finally { setTimeout(() => { document.title = old; }, 1000); } }, 400);
+}
+$('campoMain').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.fc) { const k = b.dataset.fc; const i = FC.sel.indexOf(k); if (i >= 0) FC.sel.splice(i, 1); else FC.sel.push(k); FC.date = ''; fcSave(); renderCampo(); }
+  else if (b.dataset.fccol) { const k = b.dataset.fccol; const i = FC.cols.indexOf(k); if (i >= 0) FC.cols.splice(i, 1); else FC.cols = FC_COLS.map(([c]) => c).filter((c) => c === k || FC.cols.indexOf(c) >= 0); fcSave(); renderCampo(); }
+  else if (b.id === 'fcClear') { FC.sel = []; FC.date = ''; fcSave(); renderCampo(); }
+  else if (b.id === 'fcPdf') fcPdf(); else if (b.id === 'fcCsv') fcCsv();
+});
+$('campoMain').addEventListener('change', (e) => { const t = e.target; if (t.id === 'fcDate') { FC.date = t.value; } else if (t.id === 'fcSep') { FC.sep = t.value; } else if (t.id === 'fcHead') { FC.head = t.checked; } else return; fcSave(); renderCampo(); });
 
 function download(name, text) {
   const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
