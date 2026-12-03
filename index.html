@@ -1638,7 +1638,7 @@ function fcLots(D) {
   const U = {};
   D.rows.forEach((r) => { if (r.conf) return; const cat = r.to ? r.to.letter : 'F'; const k = cat + '|' + r.a.g; (U[k] = U[k] || { cat, g: r.a.g, rs: [] }).rs.push(r); });
   const units = [];
-  Object.values(U).forEach((u) => { const rs = u.rs.slice().sort((p, q) => (p.kg || 0) - (q.kg || 0)); const nCh = Math.ceil(rs.length / FC_LOTMAX); const sz = Math.ceil(rs.length / nCh);
+  Object.values(U).forEach((u) => { const rs = u.rs.slice().sort((p, q) => (p.kg || 0) - (q.kg || 0)); const nCh = u.cat === 'F' ? 1 : Math.ceil(rs.length / FC_LOTMAX); const sz = Math.ceil(rs.length / nCh);
     for (let i = 0; i < nCh; i++) { const part = rs.slice(i * sz, (i + 1) * sz); const ks = part.map((r) => r.kg).filter((v) => v > 0); const sx = new Set(part.map((r) => r.a.m));
       units.push({ cat: u.cat, parts: [{ g: u.g, n: part.length, kg: ks.length ? ks.reduce((s, v) => s + v, 0) / ks.length : null }], n: part.length, ks, sex: sx.size > 1 ? 'X' : (sx.has(1) ? 'M' : 'F') }); } });
   const avg = (u) => (u.ks.length ? u.ks.reduce((s, v) => s + v, 0) / u.ks.length : null);
@@ -1649,7 +1649,7 @@ function fcLots(D) {
   Object.keys(bins).forEach((k) => { const us = bins[k].sort((a, b) => (avg(a) || 0) - (avg(b) || 0)); if (/semkg$/.test(k)) { us.forEach((u) => out.push(u)); return; }
     const m = us.length; const f = [{ c: 0, v: 0, p: -1 }];
     for (let j = 1; j <= m; j++) { let best = null; let nn = 0, sk = 0, kn = 0;
-      for (let i = j - 1; i >= 0; i--) { nn += us[i].n; sk += us[i].ks.reduce((s, v) => s + v, 0); kn += us[i].ks.length; if (nn > FC_LOTMAX) break;
+      for (let i = j - 1; i >= 0; i--) { nn += us[i].n; sk += us[i].ks.reduce((s, v) => s + v, 0); kn += us[i].ks.length; if (nn > FC_LOTMAX && i < j - 1) break;
         const mean = sk / kn; if (avg(us[j - 1]) - avg(us[i]) > FC_LOTTOL * mean) break;
         let v = 0; for (let q = i; q < j; q++) v += us[q].n * Math.pow(avg(us[q]) - mean, 2);
         const c = { c: f[i].c + 1, v: f[i].v + v, p: i }; if (!best || c.c < best.c || (c.c === best.c && c.v < best.v)) best = c; }
@@ -1657,8 +1657,15 @@ function fcLots(D) {
     let j = m; while (j > 0) { const i = f[j].p; const g = us.slice(i, j); out.push({ cat: g[0].cat, sex: g[0].sex, parts: [].concat(...g.map((u) => u.parts)), n: g.reduce((s, u) => s + u.n, 0), ks: [].concat(...g.map((u) => u.ks)) }); j = i; } });
   units.length = 0; out.forEach((u) => units.push(u));
   const ord = (c) => (c === 'F' ? 99 : FC_LET.indexOf(c));
-  return units.map((u) => { const parts = u.parts.slice().sort((p, q) => q.n - p.n); return { cat: u.cat, parts, n: u.n, kg: avg(u), lo: u.ks.length ? Math.min(...u.ks) : null, hi: u.ks.length ? Math.max(...u.ks) : null, sex: u.sex, dest: parts[0].g }; })
+  const lots = units.map((u) => { const parts = u.parts.slice().sort((p, q) => q.n - p.n); return { cat: u.cat, parts, n: u.n, kg: avg(u), lo: u.ks.length ? Math.min(...u.ks) : null, hi: u.ks.length ? Math.max(...u.ks) : null, sex: u.sex, dest: null }; })
     .sort((p, q) => ord(p.cat) - ord(q.cat) || (q.parts.length > 1) - (p.parts.length > 1) || (p.kg || 0) - (q.kg || 0));
+  // parque de destino: cada parque recebe um só lote (nunca juntar os que ficam com os alocados, nem duas alocações no mesmo parque);
+  // fica com o lote que já lá tem mais animais (menos animais a mexer). Sem parque disponível → parque livre.
+  const own = {}; const pairs = [];
+  lots.forEach((l, li) => l.parts.forEach((pt) => pairs.push({ li, g: pt.g, n: pt.n })));
+  pairs.sort((p, q) => q.n - p.n).forEach((x) => { const l = lots[x.li]; if (l.dest || own[x.g] !== undefined) return; own[x.g] = x.li; l.dest = x.g; l.stay = x.n; });
+  lots.forEach((l) => { if (!l.dest) l.stay = 0; l.move = l.n - l.stay; });
+  return lots;
 }
 function fcLotsHtml(D, forPdf) {
   const L = fcLots(D); if (!L.length) return ''; const n = forPdf ? 'r' : 'num';
@@ -1667,8 +1674,8 @@ function fcLotsHtml(D, forPdf) {
   const cat = (c) => (c === 'F' ? '<span class="chip" style="background:#EEE;color:#1F2A24">Fica</span>' : `<span class="chip" style="background:${xOf[c].color};color:#1F2A24">${c} · ${esc(xOf[c].label)}</span>`);
   let i = 0;
   return `<h3 style="font-size:${forPdf ? '13px' : '15px'};margin:${forPdf ? '10px' : '6px'} 0 2px;color:#4A0E0E">Sugestão de lotes (máx. ${FC_LOTMAX} animais, peso médio mais próximo)</h3>
-  <p class="${forPdf ? 'f' : 'note'}" style="margin:0 0 4px">${nf(merged)} junções sugeridas · ${nf(L.length)} lotes. Juntam-se só grupos com o mesmo destino (a mesma alocação, ou os que ficam) e o mesmo sexo, com pesos médios a menos de ${Math.round(FC_LOTTOL * 100)}% do peso médio do lote; os animais dos outros parques vão para o parque de destino.</p>
-  <table class="${forPdf ? 'mx' : ''}" style="${forPdf ? '' : 'min-width:0'}"><thead><tr><th>Lote</th><th>Destino</th><th>Juntar (parque · n.º · peso médio)</th><th>Parque de destino</th><th class="${n}">Animais</th><th class="${n}">Peso médio</th><th class="${n}">Intervalo</th><th>Sexo</th></tr></thead><tbody>${L.map((l) => `<tr${l.parts.length > 1 ? '' : ' style="color:#5C6660"'}><td class="mono"><b>${++i}</b></td><td>${cat(l.cat)}</td><td>${l.parts.map((p) => `<span class="mono">${esc(p.g)}</span> · ${nf(p.n)}${p.kg ? ' · ⌀ ' + nf(Math.round(p.kg)) + ' kg' : ''}`).join('<br>')}${l.parts.length > 1 ? '' : ' <i>(fica sozinho)</i>'}</td><td class="mono"><b>${esc(l.dest)}</b></td><td class="${n}"><b>${nf(l.n)}</b></td><td class="${n}">${l.kg ? nf(Math.round(l.kg)) + ' kg' : '—'}</td><td class="${n}">${l.lo ? nf(Math.round(l.lo)) + '–' + nf(Math.round(l.hi)) + ' kg' : '—'}</td><td>${sexL[l.sex]}</td></tr>`).join('')}</tbody></table>`;
+  <p class="${forPdf ? 'f' : 'note'}" style="margin:0 0 4px">${nf(merged)} junções sugeridas · ${nf(L.length)} lotes. Os que ficam num parque com mais de ${FC_LOTMAX} animais não se dividem (já estão juntos). Juntam-se só grupos com o mesmo destino (a mesma alocação, ou os que ficam) e o mesmo sexo, com pesos médios a menos de ${Math.round(FC_LOTTOL * 100)}% do peso médio do lote; cada parque de destino recebe um só lote — nunca se juntam os que ficam com os animais alocados, nem duas alocações no mesmo parque; quando não há parque disponível, o lote vai para um parque livre.</p>
+  <table class="${forPdf ? 'mx' : ''}" style="${forPdf ? '' : 'min-width:0'}"><thead><tr><th>Lote</th><th>Destino</th><th>Juntar (parque · n.º · peso médio)</th><th>Parque de destino</th><th class="${n}">Animais</th><th class="${n}">A mover</th><th class="${n}">Peso médio</th><th class="${n}">Intervalo</th><th>Sexo</th></tr></thead><tbody>${L.map((l) => `<tr${l.parts.length > 1 ? '' : ' style="color:#5C6660"'}><td class="mono"><b>${++i}</b></td><td>${cat(l.cat)}</td><td>${l.parts.map((p) => `<span class="mono">${esc(p.g)}</span> · ${nf(p.n)}${p.kg ? ' · ⌀ ' + nf(Math.round(p.kg)) + ' kg' : ''}`).join('<br>')}${l.parts.length > 1 ? '' : (l.dest ? ' <i>(fica sozinho)</i>' : ' <i>(muda de parque)</i>')}</td><td class="mono">${l.dest ? '<b>' + esc(l.dest) + '</b>' : '<i style="font-family:inherit;color:#8A5A00">parque livre</i>'}</td><td class="${n}"><b>${nf(l.n)}</b></td><td class="${n}">${nf(l.move)}</td><td class="${n}">${l.kg ? nf(Math.round(l.kg)) + ' kg' : '—'}</td><td class="${n}">${l.lo ? nf(Math.round(l.lo)) + '–' + nf(Math.round(l.hi)) + ' kg' : '—'}</td><td>${sexL[l.sex]}</td></tr>`).join('')}</tbody></table>`;
 }
 // parque só com uma alocação a sair e menos de FC_NOSEP a ficar: entra no quadro, mas a separação pode esperar
 const FC_NOSEP = 10;
