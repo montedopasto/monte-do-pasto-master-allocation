@@ -286,7 +286,7 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
   <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;width:100%"><div><h1 style="font-size:28px">Folhas de campo · separação por alocação</h1><p class="note" style="font-size:14px;margin:6px 0 0">Escolha as alocações a separar. A folha sai por parque, para imprimir (PDF), e o ficheiro CSV leva cada animal com a sua alocação, para importar na balança.</p></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div class="f" style="gap:2px"><label for="fcDate" style="font-size:12px">Data de saída (peso previsto)</label><input id="fcDate" type="date"></div><button type="button" class="btn" id="fcClear">Limpar escolha</button><button type="button" class="btn" id="fcPdf">Folha de campo (PDF)</button><button type="button" class="btn dark" id="fcCsv">CSV para a balança</button></div></div>
   <div class="card" style="width:100%;gap:10px" id="fcList"></div>
-  <div class="card" style="width:100%;gap:6px;padding:12px 16px"><span class="lbl">Colunas do CSV para a balança (pela ordem indicada)</span><div class="chips" id="fcCols"></div>
+  <div class="card" style="width:100%;gap:6px;padding:12px 16px"><div class="rowsb" style="flex-wrap:wrap"><span class="lbl">Colunas do CSV para a balança (pela ordem indicada)</span><button type="button" class="btn" id="fcTT">Formato Tru-Test (EID, VID, Alocacao, Parque)</button></div><span class="note" id="fcTTnote"></span><div class="chips" id="fcCols"></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center"><label class="note" style="display:inline-flex;gap:6px;align-items:center">Separador <select id="fcSep" style="width:auto"><option value=";">; (ponto e vírgula)</option><option value=",">, (vírgula)</option><option value="tab">Tabulação</option></select></label><label class="note" style="display:inline-flex;gap:6px;align-items:center"><input id="fcHead" type="checkbox" style="width:16px;height:16px;margin:0;accent-color:#247305"> Primeira linha com os nomes das colunas</label></div></div>
   <div id="fcSum" class="note" style="font-size:14px"></div>
   <div id="fcOut" style="display:flex;flex-direction:column;gap:14px;width:100%"></div>
@@ -1569,7 +1569,10 @@ setTimeout(() => syncNow('abrir'), 2500);
 // ---------- Folhas de campo: separação por alocação (PDF para o parque + CSV para a balança) ----------
 const FC = Object.assign({ sel: [], date: '', sep: ';', head: true, cols: ['sia', 'vid', 'aloc', 'parque', 'sexo', 'peso'] }, store.get('mdp-campo-v1', {}));
 const fcSave = () => store.set('mdp-campo-v1', FC);
-const FC_COLS = [['sia', 'N.º SIA', (a) => 'PT' + a.id], ['vid', 'Últimos 5 dígitos', (a) => String(a.id).slice(-5)], ['aloc', 'Alocação', (a, x) => x.label], ['parque', 'Parque', (a) => a.g], ['sexo', 'Sexo', (a) => (a.m ? 'M' : 'F')], ['raca', 'Raça', (a) => a.breed], ['idade', 'Idade (meses)', (a, x, L) => (a.b > 0 ? months(a.b, L) : '')], ['ultpeso', 'Última pesagem (kg)', (a) => a.w || ''], ['peso', 'Peso previsto à saída (kg)', (a, x, L) => kgAt(a, L) || ''], ['farm', 'Exploração', (a) => a.farm]];
+const asciiTT = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, '').replace(/[,;"]/g, ' ').trim();
+function chipOf(a) { const O = typeof origSrc === 'function' ? origSrc() : null; if (!O) return ''; const i = O.cols.indexOf('Chip (EID)'); if (i < 0) return ''; const v = origVal(O, a.id, i); return v ? String(v).replace(/\D/g, '') : ''; }
+const FC_TT = ['tt_eid', 'tt_vid', 'tt_aloc', 'tt_parque'];
+const FC_COLS = [['tt_eid', 'EID', (a) => chipOf(a)], ['tt_vid', 'VID', (a) => 'PT' + a.id], ['tt_aloc', 'Alocacao', (a, x) => asciiTT(x.label).slice(0, 30)], ['tt_parque', 'Parque', (a) => asciiTT(a.g)], ['sia', 'N.º SIA', (a) => 'PT' + a.id], ['vid', 'Últimos 5 dígitos', (a) => String(a.id).slice(-5)], ['aloc', 'Alocação', (a, x) => x.label], ['parque', 'Parque', (a) => a.g], ['sexo', 'Sexo', (a) => (a.m ? 'M' : 'F')], ['raca', 'Raça', (a) => a.breed], ['idade', 'Idade (meses)', (a, x, L) => (a.b > 0 ? months(a.b, L) : '')], ['ultpeso', 'Última pesagem (kg)', (a) => a.w || ''], ['peso', 'Peso previsto à saída (kg)', (a, x, L) => kgAt(a, L) || ''], ['farm', 'Exploração', (a) => a.farm]];
 function fcSources() {
   const byId = {}; DB.rows.forEach((a) => { byId[a.id] = a; }); const out = [];
   reservas.forEach((r) => out.push({ key: 'R:' + r.id, label: r.name, kind: 'Bloqueada', date: dayOfCell(r.date) > 0 ? dayOfCell(r.date) : null, ids: r.ids.filter((id) => byId[id]) }));
@@ -1594,6 +1597,8 @@ function renderCampo() {
     return `<div class="f"><span class="lbl">${k === 'Ficheiro' ? 'Alocações do ficheiro da Alexandra' : k === 'Bloqueada' ? 'Alocações bloqueadas' : 'Negócios fechados na app'}</span><div class="chips">${xs.map((x) => `<button type="button" data-fc="${esc(x.key)}" aria-pressed="${FC.sel.indexOf(x.key) >= 0}">${esc(x.label)} (${nf(x.ids.length)})</button>`).join('')}</div></div>`; }).join('');
   $('fcCols').innerHTML = FC_COLS.map(([k, l]) => `<button type="button" data-fccol="${k}" aria-pressed="${FC.cols.indexOf(k) >= 0}">${esc(l)}</button>`).join('');
   $('fcSep').value = FC.sep; $('fcHead').checked = !!FC.head;
+  { const nEid = rows.filter((r) => chipOf(r.a)).length; const tt = FC.cols.indexOf('tt_eid') >= 0;
+    $('fcTTnote').textContent = 'Tru-Test (XR5000 / ID5000 / Data Link): ficheiro com vírgulas, sem acentos, primeira linha EID,VID,Alocacao,Parque. Na balança, use o campo "Alocacao" para a separação (drafting).' + (rows.length ? (' Chip eletrónico (EID) conhecido para ' + nf(nEid) + ' de ' + nf(rows.length) + ' animais' + (nEid < rows.length ? ' — os restantes ficam só com o VID (N.º SIA); o chip vem da API do e-Exploração.' : '.')) : '') + (tt ? '' : ''); }
   const pens = {}; rows.forEach((r) => { (pens[r.a.g] = pens[r.a.g] || []).push(r); });
   const nM = rows.filter((r) => r.a.m).length;
   $('fcSum').innerHTML = chosen.length ? `<strong>${nf(rows.length)}</strong> animais a separar · ${nf(nM)} M · ${nf(rows.length - nM)} F · ${nf(Object.keys(pens).length)} parques · peso previsto a ${fmt(L)}${dup ? ` · <span class="chip c-am">${nf(dup)} animais estão em mais do que uma alocação escolhida</span>` : ''}` : 'Escolha uma ou mais alocações acima.';
@@ -1638,6 +1643,7 @@ $('campoMain').addEventListener('click', (e) => {
   if (b.dataset.fc) { const k = b.dataset.fc; const i = FC.sel.indexOf(k); if (i >= 0) FC.sel.splice(i, 1); else FC.sel.push(k); FC.date = ''; fcSave(); renderCampo(); }
   else if (b.dataset.fccol) { const k = b.dataset.fccol; const i = FC.cols.indexOf(k); if (i >= 0) FC.cols.splice(i, 1); else FC.cols = FC_COLS.map(([c]) => c).filter((c) => c === k || FC.cols.indexOf(c) >= 0); fcSave(); renderCampo(); }
   else if (b.id === 'fcClear') { FC.sel = []; FC.date = ''; fcSave(); renderCampo(); }
+  else if (b.id === 'fcTT') { FC.cols = FC_TT.slice(); FC.sep = ','; FC.head = true; fcSave(); renderCampo(); }
   else if (b.id === 'fcPdf') fcPdf(); else if (b.id === 'fcCsv') fcCsv();
 });
 $('campoMain').addEventListener('change', (e) => { const t = e.target; if (t.id === 'fcDate') { FC.date = t.value; } else if (t.id === 'fcSep') { FC.sep = t.value; } else if (t.id === 'fcHead') { FC.head = t.checked; } else return; fcSave(); renderCampo(); });
