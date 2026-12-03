@@ -1602,13 +1602,13 @@ function fcData(OV) {
     const L = x.date || Ldef || TODAY; const mk = mkKeyFor(x.mk, x.label, x.sec); const R = eligFor(mk, L);
     return Object.assign({}, x, { letter: FC_LET[i], color: FC_CLR[i], L, mk, R, set: new Set((OV && OV[x.key]) || x.ids) }); });
   if (!xs.length) return { out, xs, pens: [], sel: [], rows: [], P: {} };
-  const P = {}; DB.rows.forEach((a) => { const g = a.g || '?'; const s = P[g] || (P[g] = { g, tot: 0, by: {}, kg: {}, kgN: {}, sk: 0, sn: 0, fica: 0, conf: 0, el: 0 }); s.tot++; });
+  const P = {}; DB.rows.forEach((a) => { const g = a.g || '?'; const s = P[g] || (P[g] = { g, tot: 0, by: {}, kg: {}, kgN: {}, sk: 0, sn: 0, fica: 0, fk: 0, fn: 0, conf: 0, el: 0 }); s.tot++; });
   const rowsAll = DB.rows.map((a) => {
     const inn = xs.filter((x) => x.set.has(a.id)); const elFor = xs.filter((x) => x.R.eligIds.has(a.id)); const to = inn.length === 1 ? inn[0] : null; const conf = inn.length > 1;
     const Lr = to ? to.L : xs[0].L; const why = elFor.length ? '' : (xs[0].R.ST[a.id] || 'Fora dos critérios');
     return { a, inn, to, conf, elFor, why, kg: kgAt(a, Lr), ord: conf ? 0 : to ? 1 + xs.indexOf(to) : elFor.length ? 20 : 30 };
   });
-  rowsAll.forEach((r) => { const s = P[r.a.g || '?']; if (r.conf) s.conf++; else if (r.to) { const L = r.to.letter; s.by[L] = (s.by[L] || 0) + 1; if (r.kg) { s.kg[L] = (s.kg[L] || 0) + r.kg; s.kgN[L] = (s.kgN[L] || 0) + 1; s.sk += r.kg; s.sn++; } } else s.fica++; if (r.elFor.length) s.el++; });
+  rowsAll.forEach((r) => { const s = P[r.a.g || '?']; if (r.conf) s.conf++; else if (r.to) { const L = r.to.letter; s.by[L] = (s.by[L] || 0) + 1; if (r.kg) { s.kg[L] = (s.kg[L] || 0) + r.kg; s.kgN[L] = (s.kgN[L] || 0) + 1; s.sk += r.kg; s.sn++; } } else { s.fica++; if (r.kg) { s.fk += r.kg; s.fn++; } } if (r.elFor.length) s.el++; });
   const pens = Object.values(P).filter((s) => s.conf || Object.keys(s.by).length).sort((p, q) => { const sp = (s) => Object.values(s.by).reduce((t, v) => t + v, 0) + s.conf; return (sp(q) - sp(p)) || p.g.localeCompare(q.g, 'pt', { numeric: true }); });
   const sel = Array.isArray(FC.pens) ? FC.pens.filter((g) => P[g]) : pens.map((s) => s.g);
   const rows = rowsAll.filter((r) => sel.indexOf(r.a.g) >= 0).sort((p, q) => String(p.a.g).localeCompare(String(q.a.g), 'pt', { numeric: true }) || p.ord - q.ord || String(p.a.id).localeCompare(String(q.a.id)));
@@ -1623,14 +1623,52 @@ function fcOrder(D) {
 }
 function fcMatrix(D, forPdf, ro) {
   const pens = fcOrder(D).map((g) => D.P[g]); const so = FC.sort || { k: 'g', d: 1 }; const man = so.k === 'man';
-  const T = { tot: 0, fica: 0, conf: 0, by: {}, kg: {}, kgN: {}, sk: 0, sn: 0 };
-  pens.forEach((s) => { T.tot += s.tot; T.fica += s.fica; T.conf += s.conf; T.sk += s.sk; T.sn += s.sn; D.xs.forEach((x) => { const L = x.letter; T.by[L] = (T.by[L] || 0) + (s.by[L] || 0); T.kg[L] = (T.kg[L] || 0) + (s.kg[L] || 0); T.kgN[L] = (T.kgN[L] || 0) + (s.kgN[L] || 0); }); });
+  const T = { tot: 0, fica: 0, fk: 0, fn: 0, conf: 0, by: {}, kg: {}, kgN: {}, sk: 0, sn: 0 };
+  pens.forEach((s) => { T.tot += s.tot; T.fica += s.fica; T.fk += s.fk; T.fn += s.fn; T.conf += s.conf; T.sk += s.sk; T.sn += s.sn; D.xs.forEach((x) => { const L = x.letter; T.by[L] = (T.by[L] || 0) + (s.by[L] || 0); T.kg[L] = (T.kg[L] || 0) + (s.kg[L] || 0); T.kgN[L] = (T.kgN[L] || 0) + (s.kgN[L] || 0); }); });
   const n = forPdf ? 'r' : 'num'; const avg = (k, c) => (c ? nf(Math.round(k / c)) + ' kg' : '');
   const kgl = (k, c) => (c ? `<br><span style="font-weight:400;font-size:${forPdf ? '9px' : '12px'};color:#3F4A44">⌀ ${avg(k, c)}</span>` : '');
   const H = (k, html) => forPdf || ro ? html : `<button type="button" class="btn link" data-fcsort="${k}" style="font:inherit;color:inherit;padding:0;text-align:inherit;cursor:pointer">${html}${so.k === k ? (so.d > 0 ? ' ▲' : ' ▼') : ''}</button>`;
   const th = D.xs.map((x) => `<th class="${n}" style="background:${x.color}">${H(x.letter, `${x.letter} · ${esc(x.label)}`)}<br><span style="font-weight:400">${esc(MK[x.mk].label)} · ${fmt(x.L)}</span><br><span style="font-weight:400">n.º · peso médio</span></th>`).join('');
   const ord = (i, g) => forPdf || ro ? `<td class="r" style="color:#5C6660">${i + 1}</td>` : `<td style="white-space:nowrap"><span class="mono" style="color:#5C6660;display:inline-block;min-width:22px">${i + 1}</span><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="-1" title="Subir" ${i ? '' : 'disabled'}>↑</button><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="1" title="Descer" ${i < pens.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="top" title="Passar para o início" ${i ? '' : 'disabled'}>⤒</button></td>`;
-  return `<table class="${forPdf ? 'mx' : ''}" style="${forPdf ? '' : 'min-width:0'}"><thead><tr><th>${forPdf ? 'Ordem' : H('man', 'Ordem')}</th><th>${H('g', 'Parque')}</th><th class="${n}">${H('tot', 'Total')}</th>${th}<th class="${n}">${H('sep', 'A separar')}</th><th class="${n}">${H('kg', 'Peso médio<br>a separar')}</th><th class="${n}">${H('fica', 'Fica')}</th><th class="${n}">${H('conf', 'Conflitos')}</th></tr></thead><tbody>${pens.map((s, i) => `<tr>${ord(i, s.g)}<td class="mono"><b>${esc(s.g)}</b></td><td class="${n}">${nf(s.tot)}</td>${D.xs.map((x) => { const L = x.letter; return `<td class="${n}" style="background:${s.by[L] ? x.color : 'transparent'}">${s.by[L] ? '<b>' + nf(s.by[L]) + '</b>' + kgl(s.kg[L], s.kgN[L]) : ''}</td>`; }).join('')}<td class="${n}"><b>${nf(Object.values(s.by).reduce((t, v) => t + v, 0))}</b></td><td class="${n}">${avg(s.sk, s.sn)}</td><td class="${n}">${nf(s.fica)}</td><td class="${n}">${s.conf ? '<b style="color:#8A1F14">' + nf(s.conf) + '</b>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td></td><td><b>Total</b></td><td class="${n}"><b>${nf(T.tot)}</b></td>${D.xs.map((x) => { const L = x.letter; return `<td class="${n}"><b>${nf(T.by[L] || 0)}</b>${kgl(T.kg[L], T.kgN[L])}</td>`; }).join('')}<td class="${n}"><b>${nf(Object.values(T.by).reduce((t, v) => t + v, 0))}</b></td><td class="${n}"><b>${avg(T.sk, T.sn)}</b></td><td class="${n}"><b>${nf(T.fica)}</b></td><td class="${n}"><b>${T.conf ? nf(T.conf) : ''}</b></td></tr></tfoot></table>`;
+  return `<table class="${forPdf ? 'mx' : ''}" style="${forPdf ? '' : 'min-width:0'}"><thead><tr><th>${forPdf ? 'Ordem' : H('man', 'Ordem')}</th><th>${H('g', 'Parque')}</th><th class="${n}">${H('tot', 'Total')}</th>${th}<th class="${n}">${H('sep', 'A separar')}</th><th class="${n}">${H('kg', 'Peso médio<br>a separar')}</th><th class="${n}">${H('fica', 'Fica')}<br><span style="font-weight:400">n.º · peso médio</span></th><th class="${n}">${H('conf', 'Conflitos')}</th></tr></thead><tbody>${pens.map((s, i) => `<tr>${ord(i, s.g)}<td class="mono"><b>${esc(s.g)}</b></td><td class="${n}">${nf(s.tot)}</td>${D.xs.map((x) => { const L = x.letter; return `<td class="${n}" style="background:${s.by[L] ? x.color : 'transparent'}">${s.by[L] ? '<b>' + nf(s.by[L]) + '</b>' + kgl(s.kg[L], s.kgN[L]) : ''}</td>`; }).join('')}<td class="${n}"><b>${nf(Object.values(s.by).reduce((t, v) => t + v, 0))}</b></td><td class="${n}">${avg(s.sk, s.sn)}</td><td class="${n}">${nf(s.fica)}${kgl(s.fk, s.fn)}</td><td class="${n}">${s.conf ? '<b style="color:#8A1F14">' + nf(s.conf) + '</b>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td></td><td><b>Total</b></td><td class="${n}"><b>${nf(T.tot)}</b></td>${D.xs.map((x) => { const L = x.letter; return `<td class="${n}"><b>${nf(T.by[L] || 0)}</b>${kgl(T.kg[L], T.kgN[L])}</td>`; }).join('')}<td class="${n}"><b>${nf(Object.values(T.by).reduce((t, v) => t + v, 0))}</b></td><td class="${n}"><b>${avg(T.sk, T.sn)}</b></td><td class="${n}"><b>${nf(T.fica)}</b>${kgl(T.fk, T.fn)}</td><td class="${n}"><b>${T.conf ? nf(T.conf) : ''}</b></td></tr></tfoot></table>`;
+}
+// ---------- sugestão de lotes: juntar grupos (a separar e que ficam) pelo peso médio mais próximo, até FC_LOTMAX animais ----------
+const FC_LOTMAX = 100; const FC_LOTTOL = 0.10;
+function fcLots(D) {
+  const U = {};
+  D.rows.forEach((r) => { if (r.conf) return; const cat = r.to ? r.to.letter : 'F'; const k = cat + '|' + r.a.g; (U[k] = U[k] || { cat, g: r.a.g, rs: [] }).rs.push(r); });
+  const units = [];
+  Object.values(U).forEach((u) => { const rs = u.rs.slice().sort((p, q) => (p.kg || 0) - (q.kg || 0)); const nCh = Math.ceil(rs.length / FC_LOTMAX); const sz = Math.ceil(rs.length / nCh);
+    for (let i = 0; i < nCh; i++) { const part = rs.slice(i * sz, (i + 1) * sz); const ks = part.map((r) => r.kg).filter((v) => v > 0); const sx = new Set(part.map((r) => r.a.m));
+      units.push({ cat: u.cat, parts: [{ g: u.g, n: part.length, kg: ks.length ? ks.reduce((s, v) => s + v, 0) / ks.length : null }], n: part.length, ks, sex: sx.size > 1 ? 'X' : (sx.has(1) ? 'M' : 'F') }); } });
+  const avg = (u) => (u.ks.length ? u.ks.reduce((s, v) => s + v, 0) / u.ks.length : null);
+  // por destino e sexo: ordenar pelo peso médio e partir em lotes seguidos (programação dinâmica): menos lotes possível, cada lote com até FC_LOTMAX animais
+  // e com os pesos médios dos grupos a não se afastarem mais de FC_LOTTOL do peso médio do lote; em empate, lotes mais homogéneos.
+  const out = []; const bins = {};
+  units.forEach((u) => { const k = u.cat + '|' + u.sex + (avg(u) === null ? '|semkg' : ''); (bins[k] = bins[k] || []).push(u); });
+  Object.keys(bins).forEach((k) => { const us = bins[k].sort((a, b) => (avg(a) || 0) - (avg(b) || 0)); if (/semkg$/.test(k)) { us.forEach((u) => out.push(u)); return; }
+    const m = us.length; const f = [{ c: 0, v: 0, p: -1 }];
+    for (let j = 1; j <= m; j++) { let best = null; let nn = 0, sk = 0, kn = 0;
+      for (let i = j - 1; i >= 0; i--) { nn += us[i].n; sk += us[i].ks.reduce((s, v) => s + v, 0); kn += us[i].ks.length; if (nn > FC_LOTMAX) break;
+        const mean = sk / kn; if (avg(us[j - 1]) - avg(us[i]) > FC_LOTTOL * mean) break;
+        let v = 0; for (let q = i; q < j; q++) v += us[q].n * Math.pow(avg(us[q]) - mean, 2);
+        const c = { c: f[i].c + 1, v: f[i].v + v, p: i }; if (!best || c.c < best.c || (c.c === best.c && c.v < best.v)) best = c; }
+      f[j] = best; }
+    let j = m; while (j > 0) { const i = f[j].p; const g = us.slice(i, j); out.push({ cat: g[0].cat, sex: g[0].sex, parts: [].concat(...g.map((u) => u.parts)), n: g.reduce((s, u) => s + u.n, 0), ks: [].concat(...g.map((u) => u.ks)) }); j = i; } });
+  units.length = 0; out.forEach((u) => units.push(u));
+  const ord = (c) => (c === 'F' ? 99 : FC_LET.indexOf(c));
+  return units.map((u) => { const parts = u.parts.slice().sort((p, q) => q.n - p.n); return { cat: u.cat, parts, n: u.n, kg: avg(u), lo: u.ks.length ? Math.min(...u.ks) : null, hi: u.ks.length ? Math.max(...u.ks) : null, sex: u.sex, dest: parts[0].g }; })
+    .sort((p, q) => ord(p.cat) - ord(q.cat) || (q.parts.length > 1) - (p.parts.length > 1) || (p.kg || 0) - (q.kg || 0));
+}
+function fcLotsHtml(D, forPdf) {
+  const L = fcLots(D); if (!L.length) return ''; const n = forPdf ? 'r' : 'num';
+  const xOf = {}; D.xs.forEach((x) => { xOf[x.letter] = x; });
+  const merged = L.filter((l) => l.parts.length > 1).length; const sexL = { M: 'Machos', F: 'Fêmeas', X: 'Misto' };
+  const cat = (c) => (c === 'F' ? '<span class="chip" style="background:#EEE;color:#1F2A24">Fica</span>' : `<span class="chip" style="background:${xOf[c].color};color:#1F2A24">${c} · ${esc(xOf[c].label)}</span>`);
+  let i = 0;
+  return `<h3 style="font-size:${forPdf ? '13px' : '15px'};margin:${forPdf ? '10px' : '6px'} 0 2px;color:#4A0E0E">Sugestão de lotes (máx. ${FC_LOTMAX} animais, peso médio mais próximo)</h3>
+  <p class="${forPdf ? 'f' : 'note'}" style="margin:0 0 4px">${nf(merged)} junções sugeridas · ${nf(L.length)} lotes. Juntam-se só grupos com o mesmo destino (a mesma alocação, ou os que ficam) e o mesmo sexo, com pesos médios a menos de ${Math.round(FC_LOTTOL * 100)}% do peso médio do lote; os animais dos outros parques vão para o parque de destino.</p>
+  <table class="${forPdf ? 'mx' : ''}" style="${forPdf ? '' : 'min-width:0'}"><thead><tr><th>Lote</th><th>Destino</th><th>Juntar (parque · n.º · peso médio)</th><th>Parque de destino</th><th class="${n}">Animais</th><th class="${n}">Peso médio</th><th class="${n}">Intervalo</th><th>Sexo</th></tr></thead><tbody>${L.map((l) => `<tr${l.parts.length > 1 ? '' : ' style="color:#5C6660"'}><td class="mono"><b>${++i}</b></td><td>${cat(l.cat)}</td><td>${l.parts.map((p) => `<span class="mono">${esc(p.g)}</span> · ${nf(p.n)}${p.kg ? ' · ⌀ ' + nf(Math.round(p.kg)) + ' kg' : ''}`).join('<br>')}${l.parts.length > 1 ? '' : ' <i>(fica sozinho)</i>'}</td><td class="mono"><b>${esc(l.dest)}</b></td><td class="${n}"><b>${nf(l.n)}</b></td><td class="${n}">${l.kg ? nf(Math.round(l.kg)) + ' kg' : '—'}</td><td class="${n}">${l.lo ? nf(Math.round(l.lo)) + '–' + nf(Math.round(l.hi)) + ' kg' : '—'}</td><td>${sexL[l.sex]}</td></tr>`).join('')}</tbody></table>`;
 }
 function fcDestCell(r) { return r.conf ? `<b style="color:#8A1F14">CONFLITO (${r.inn.map((x) => x.letter).join('+')})</b>` : r.to ? `<b>${r.to.letter}</b> · ${esc(r.to.label)}` : 'Fica'; }
 function renderCampo() {
@@ -1642,7 +1680,7 @@ function renderCampo() {
   $('fcPens').innerHTML = `<div class="rowsb" style="flex-wrap:wrap"><span class="lbl">Parques (marcados por defeito os que têm animais destas alocações)</span><span><button type="button" class="btn link" id="fcPenDef">Repor</button><button type="button" class="btn link" id="fcPenAll">Juntar todos os parques com elegíveis</button></span></div><div class="chips">${D.pens.concat(D.allPens.filter((s) => D.pens.indexOf(s) < 0)).map((s) => `<button type="button" data-fcpen="${esc(s.g)}" aria-pressed="${D.sel.indexOf(s.g) >= 0}">${esc(s.g)} · ${D.xs.map((x) => s.by[x.letter] ? x.letter + s.by[x.letter] : '').filter(Boolean).join(' ') || 'sem animais a separar'}</button>`).join('')}</div>`;
   const nConf = D.rows.filter((r) => r.conf).length; const nTo = D.rows.filter((r) => r.to).length;
   $('fcSum').innerHTML = `${D.xs.map((x) => `<span class="chip" style="background:${x.color};color:#1F2A24">${x.letter} · ${esc(x.label)}</span>`).join(' ')} · ${nf(D.sel.length)} parques · <strong>${nf(nTo)}</strong> a separar · ${nf(D.rows.length - nTo - nConf)} ficam${nConf ? ` · <span class="chip c-bad">${nf(nConf)} em conflito (estão em mais de uma alocação)</span>` : ''}`;
-  $('fcMx').innerHTML = `<section class="card" style="width:100%;gap:8px"><div class="rowsb" style="flex-wrap:wrap"><h2 style="font-size:17px">Quadro de separação · parques × alocações</h2><span class="note">Ordenar: clique no título de uma coluna (2.º clique inverte) ou use ↑ ↓ ⤒ para pôr os parques pela ordem do trabalho no campo. As folhas e o PDF seguem esta ordem. <button type="button" class="btn link" id="fcOrdReset">Repor (por nome)</button></span></div><div class="tablewrap">${fcMatrix(D, false)}</div></section>`;
+  $('fcMx').innerHTML = `<section class="card" style="width:100%;gap:8px"><div class="rowsb" style="flex-wrap:wrap"><h2 style="font-size:17px">Quadro de separação · parques × alocações</h2><span class="note">Ordenar: clique no título de uma coluna (2.º clique inverte) ou use ↑ ↓ ⤒ para pôr os parques pela ordem do trabalho no campo. As folhas e o PDF seguem esta ordem. <button type="button" class="btn link" id="fcOrdReset">Repor (por nome)</button></span></div><div class="tablewrap">${fcMatrix(D, false)}</div><div class="tablewrap">${fcLotsHtml(D, false)}</div></section>`;
   otRender(D);
   const by = {}; D.rows.forEach((r) => { (by[r.a.g] = by[r.a.g] || []).push(r); });
   $('fcOut').innerHTML = fcOrder(D).filter((g) => by[g]).map((g) => { const rs = by[g]; const s = D.P[g];
@@ -1665,7 +1703,7 @@ function fcPdf() {
   const title = 'Folhas_campo_' + D.xs.map((x) => x.letter + '-' + asciiTT(x.label).replace(/\s+/g, '_').slice(0, 18)).join('_') + '_' + fmt(TODAY); const logo = (document.querySelector('.hbrand img') || {}).src || '';
   const legend = D.xs.map((x) => `<span class="lg" style="background:${x.color}"><b>${x.letter}</b> · ${esc(x.label)} · ${esc(MK[x.mk].label)} · saída ${fmt(x.L)}</span>`).join(' ');
   const head = (t) => `<div class="h"><div><h1>${t}</h1><p class="sub">Gerada a ${fmt(TODAY)} · Monte do Pasto · Master Allocation</p></div>${logo ? `<img src="${logo}" alt="Monte do Pasto">` : ''}</div><div class="leg">${legend}</div>`;
-  const cover = `<div class="pg">${head('Quadro de separação · parques × alocações')}${fcMatrix(D, true)}<p class="f">Cada letra é uma porta/lote. "Fica": o animal volta ao parque. "Conflitos": o animal está em mais do que uma das alocações escolhidas — decidir antes de separar.</p></div>`;
+  const cover = `<div class="pg">${head('Quadro de separação · parques × alocações')}${fcMatrix(D, true)}${fcLotsHtml(D, true)}<p class="f">Cada letra é uma porta/lote. "Fica": o animal volta ao parque. "Conflitos": o animal está em mais do que uma das alocações escolhidas — decidir antes de separar.</p></div>`;
   const pages = fcOrder(D).filter((g) => by[g]).map((g) => { const rs = by[g]; const s = D.P[g];
     return `<div class="pg">${head('Folha de campo · <span class="mono">' + esc(g) + '</span>')}
       <div class="k"><span>No parque: <b>${nf(s.tot)}</b></span>${D.xs.map((x) => s.by[x.letter] ? `<span style="background:${x.color};padding:1px 6px;border-radius:4px">${x.letter}: <b>${nf(s.by[x.letter])}</b>${s.kgN[x.letter] ? ' · ⌀ ' + nf(Math.round(s.kg[x.letter] / s.kgN[x.letter])) + ' kg' : ''}</span>` : '').join('')}<span>Fica: <b>${nf(s.fica)}</b></span>${s.conf ? `<span style="color:#8A1F14">Conflitos: <b>${nf(s.conf)}</b></span>` : ''}<span>Responsável: ________________</span><span>Data: ___/___/____</span></div>
