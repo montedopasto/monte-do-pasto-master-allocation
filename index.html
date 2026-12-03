@@ -1654,7 +1654,14 @@ function fcLots(D) {
         let v = 0; for (let q = i; q < j; q++) v += us[q].n * Math.pow(avg(us[q]) - mean, 2);
         const c = { c: f[i].c + 1, v: f[i].v + v, p: i }; if (!best || c.c < best.c || (c.c === best.c && c.v < best.v)) best = c; }
       f[j] = best; }
-    let j = m; while (j > 0) { const i = f[j].p; const g = us.slice(i, j); out.push({ cat: g[0].cat, sex: g[0].sex, parts: [].concat(...g.map((u) => u.parts)), n: g.reduce((s, u) => s + u.n, 0), ks: [].concat(...g.map((u) => u.ks)) }); j = i; } });
+    const gDP = []; let j = m; while (j > 0) { const i = f[j].p; gDP.push(us.slice(i, j)); j = i; }
+    // 2.ª via, não contígua (grupos maiores primeiro, cada um no lote de peso médio mais próximo onde caiba): às vezes junta grupos que a 1.ª não junta
+    const meanOf = (g) => { let s = 0, c = 0; g.forEach((u) => { u.ks.forEach((v) => { s += v; c++; }); }); return s / c; };
+    const okLot = (g) => { const mu = meanOf(g); const av = g.map(avg); return g.reduce((s, u) => s + u.n, 0) <= FC_LOTMAX && Math.max(...av) - Math.min(...av) <= FC_LOTTOL * mu; };
+    const gFF = []; us.slice().sort((a, b) => b.n - a.n).forEach((u) => { let best = null; gFF.forEach((g) => { const g2 = g.concat([u]); if (!okLot(g2)) return; const d = Math.abs(meanOf(g) - avg(u)); if (!best || d < best.d) best = { g, d }; }); if (best) best.g.push(u); else gFF.push([u]); });
+    const varOf = (gs) => gs.reduce((s, g) => { const mu = meanOf(g); return s + g.reduce((t, u) => t + u.n * Math.pow(avg(u) - mu, 2), 0); }, 0);
+    const pick = gFF.length < gDP.length || (gFF.length === gDP.length && varOf(gFF) < varOf(gDP)) ? gFF : gDP;
+    pick.forEach((g) => out.push({ cat: g[0].cat, sex: g[0].sex, parts: [].concat(...g.map((u) => u.parts)), n: g.reduce((s, u) => s + u.n, 0), ks: [].concat(...g.map((u) => u.ks)) })); });
   units.length = 0; out.forEach((u) => units.push(u));
   const ord = (c) => (c === 'F' ? 99 : FC_LET.indexOf(c));
   const lots = units.map((u) => { const parts = u.parts.slice().sort((p, q) => q.n - p.n); return { cat: u.cat, parts, n: u.n, kg: avg(u), lo: u.ks.length ? Math.min(...u.ks) : null, hi: u.ks.length ? Math.max(...u.ks) : null, sex: u.sex, dest: null }; })
