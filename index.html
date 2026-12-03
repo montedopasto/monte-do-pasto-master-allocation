@@ -1345,10 +1345,10 @@ function penStats(R) {
 }
 function renderPens(R) {
   const P = penStats(R); const off = S.pensOff || [];
-  const arr = Object.values(P).filter((x) => x.el || off.indexOf(x.g) >= 0).sort((x, y) => (y.lot - x.lot) || (y.el - x.el) || x.g.localeCompare(y.g, 'pt', { numeric: true }));
+  const arr = penSort(Object.values(P).filter((x) => x.el || off.indexOf(x.g) >= 0));
   PEN_LIST = arr.map((x) => x.g);
   const T = arr.reduce((s, x) => { s.tot += x.tot; s.el += x.el; s.lot += x.lot; return s; }, { tot: 0, el: 0, lot: 0 });
-  $('pens').innerHTML = arr.length ? `<table class="pentbl"><thead><tr><th></th><th>Parque</th><th class="num">Total parque</th><th class="num">Elegíveis</th><th class="num">Não eleg.</th><th class="num">No lote</th></tr></thead><tbody>${arr.map((x) => { const on = off.indexOf(x.g) < 0; const top = Object.keys(x.why).sort((a, b) => x.why[b] - x.why[a]).slice(0, 3).map((k) => k + ': ' + x.why[k]).join('\n');
+  $('pens').innerHTML = arr.length ? `<table class="pentbl"><thead><tr><th></th>${penTh('g', 'Parque', '')}${penTh('tot', 'Total parque', 'num')}${penTh('el', 'Elegíveis', 'num')}${penTh('no', 'Não eleg.', 'num')}${penTh('lot', 'No lote', 'num')}</tr></thead><tbody>${arr.map((x) => { const on = off.indexOf(x.g) < 0; const top = Object.keys(x.why).sort((a, b) => x.why[b] - x.why[a]).slice(0, 3).map((k) => k + ': ' + x.why[k]).join('\n');
     return `<tr class="${on ? '' : 'off'}"><td><input type="checkbox" data-pen="${esc(x.g)}" ${on ? 'checked' : ''} aria-label="Usar o parque ${esc(x.g)}"></td><td class="mono">${esc(x.g)}</td><td class="num">${nf(x.tot)}</td><td class="num"><strong>${nf(x.el)}</strong></td><td class="num" title="${esc(top)}">${nf(x.tot - x.el)}</td><td class="num">${x.lot ? '<strong style="color:#247305">' + nf(x.lot) + '</strong>' : '0'}</td></tr>`; }).join('')}</tbody><tfoot><tr><td></td><td><strong>Total</strong></td><td class="num"><strong>${nf(T.tot)}</strong></td><td class="num"><strong>${nf(T.el)}</strong></td><td class="num"><strong>${nf(T.tot - T.el)}</strong></td><td class="num"><strong>${nf(T.lot)}</strong></td></tr></tfoot></table>` : '<span class="note">Nenhum parque com animais elegíveis.</span>';
   const nOff = arr.filter((x) => off.indexOf(x.g) >= 0).length;
   $('penNote').textContent = nOff ? nf(arr.length - nOff) + ' de ' + nf(arr.length) + ' parques marcados · ' + nf(nOff) + ' desmarcado' + (nOff > 1 ? 's' : '') + ' (fora do lote).' : 'Todos os parques estão marcados. Desmarque os que não quer usar no lote. Passe o rato em "Não eleg." para ver os motivos.';
@@ -1373,11 +1373,18 @@ function exportPens() {
 }
 document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.pen !== undefined && t.closest('#pens')) { const g = t.dataset.pen; const s = (S.pensOff || []).slice(); const i = s.indexOf(g); if (!t.checked && i < 0) s.push(g); if (t.checked && i >= 0) s.splice(i, 1); S.pensOff = s; render(); } });
 let PEN_LIST = [];
+// ordenar o quadro de parques (clicar no título da coluna)
+function penSort(arr) {
+  const s = S.penSort || { k: 'lot', d: -1 }; const v = (x) => (s.k === 'g' ? x.g : s.k === 'no' ? x.tot - x.el : x[s.k]);
+  return arr.sort((x, y) => { const a = v(x), b = v(y); const c = s.k === 'g' ? String(a).localeCompare(String(b), 'pt', { numeric: true }) : a - b; return (c * s.d) || (y.lot - x.lot) || (y.el - x.el) || x.g.localeCompare(y.g, 'pt', { numeric: true }); });
+}
+function penTh(k, l, cls) { const s = S.penSort || { k: 'lot', d: -1 }; const on = s.k === k; return `<th class="${cls}" data-pensort="${k}" style="cursor:pointer;white-space:nowrap" title="Ordenar por ${l}">${l}${on ? (s.d > 0 ? ' ▲' : ' ▼') : ' <span style="opacity:.35">↕</span>'}</th>`; }
+$('pens').addEventListener('click', (e) => { const th = e.target.closest('th[data-pensort]'); if (!th) return; const k = th.dataset.pensort; const s = S.penSort || { k: 'lot', d: -1 }; S.penSort = s.k === k ? { k, d: -s.d } : { k, d: k === 'g' ? 1 : -1 }; render(); });
 $('penAll').onclick = () => { S.pensOff = []; render(); };
 $('penNone').onclick = () => { S.pensOff = PEN_LIST.slice(); render(); };
 function exportPensPdf() {
   const R = LAST_R; if (!R) return; const P = penStats(R); const off = S.pensOff || [];
-  const arr = Object.values(P).filter((x) => x.el || off.indexOf(x.g) >= 0).sort((x, y) => (y.lot - x.lot) || (y.el - x.el) || x.g.localeCompare(y.g, 'pt', { numeric: true }));
+  const arr = penSort(Object.values(P).filter((x) => x.el || off.indexOf(x.g) >= 0));
   const T = arr.reduce((s, x) => { s.tot += x.tot; s.el += x.el; s.lot += x.lot; return s; }, { tot: 0, el: 0, lot: 0 });
   const nLot = R.out.length; const nM = R.out.filter((o) => o.a.m).length; const ks = R.out.map((o) => o.kg).filter((x) => x); const av = ks.length ? Math.round(ks.reduce((s, x) => s + x, 0) / ks.length) : 0;
   const title = 'Parques_' + String(R.m.label).replace(/[^\wÀ-ſ-]+/g, '_').replace(/_+/g, '_') + '_' + fmt(R.L);
