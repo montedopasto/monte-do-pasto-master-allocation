@@ -238,6 +238,7 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
     </div>
     <section class="card">
       <div class="rowsb" style="flex-wrap:wrap"><h2 style="font-size:19px">Animais disponíveis</h2><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><button type="button" class="btn" id="expBtn">Exportar (Excel)</button><span class="note" id="expMsg" role="status"></span></div></div>
+      <div id="resEditBar" hidden style="background:#FEF8EE;border:1px solid #F0D9AE;border-radius:10px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"></div>
       <div class="dealbar">
         <div style="display:flex;flex-direction:column;gap:6px;flex:1 1 240px">
           <strong id="selText">Nenhum animal selecionado</strong>
@@ -631,7 +632,7 @@ function compute(Lforce, noLot) {
     if (imax !== null && age > imax) continue;
     pop++;
     if (blocked[a.id] && !(S.allocOver || {})[ea]) { bump('Bloqueado em negócio fechado'); continue; }
-    if (S.exclRes && rmC[a.id]) { bump('Já numa alocação bloqueada'); continue; }
+    if (S.exclRes && rmC[a.id] && rmC[a.id].some((r) => r.id !== RES_EDIT)) { bump('Já numa alocação bloqueada'); continue; }
     let qs = null, ps = null;
     if (m.exp) {
       if (NAT_ALLOC.test(a.alloc)) { bump('Alocado a Mercado Nacional / Espanha'); continue; }
@@ -846,7 +847,7 @@ function renderAloc() {
     const rows = reservas.map((r) => { const key = 'R:' + r.id; const typed = Object.prototype.hasOwnProperty.call(DSAIDA, key); const d = typed ? (DSAIDA[key] ? dayOfCell(DSAIDA[key]) : null) : (dayOfCell(r.date) > 0 ? dayOfCell(r.date) : null);
       const nat = /nacional|espanha/i.test(r.mk);
       return row({ sec: 'Alocações bloqueadas', mk: r.mk, name: r.name + ' (bloqueada)', key, typed, d, arr: r.ids.map((id) => byId[id]).filter(Boolean), porto: !nat,
-        label: `<strong>${esc(r.name)}</strong> <span class="chip c-am">Bloqueada</span><div class="note">${esc(r.mk)}</div><span style="display:flex;gap:4px;margin-top:4px"><button type="button" class="btn link" data-resconf="${r.id}">Confirmar venda</button><button type="button" class="btn link" data-resdel="${r.id}">Desbloquear</button></span>` }); }).join('');
+        label: `<strong>${esc(r.name)}</strong> <span class="chip c-am">Bloqueada</span><div class="note">${esc(r.mk)}</div><span style="display:flex;gap:4px;margin-top:4px"><button type="button" class="btn link" data-resedit="${r.id}">Reajustar</button><button type="button" class="btn link" data-resconf="${r.id}">Confirmar venda</button><button type="button" class="btn link" data-resdel="${r.id}">Desbloquear</button></span>` }); }).join('');
     RB = `<section class="seccard" style="border-top:6px solid #4A0E0E"><div class="sh" style="background:#F3E6E4;color:#4A0E0E"><span>Alocações bloqueadas (não vendidas)</span><span style="font-weight:600">${nf(reservas.length)} alocações · os animais continuam também na alocação do ficheiro</span></div>
       <div class="tablewrap"><table style="min-width:1100px">${head(true)}<tbody>${rows}</tbody></table></div></section>`;
   }
@@ -1150,11 +1151,11 @@ function renderRes() {
   $('reservas').innerHTML = undoBar() + (reservas.length ? reservas.map((r) => { const sold = r.ids.filter((id) => dm[id]).length; const shared = r.ids.filter((id) => (rm[id] || []).length > 1).length;
     return `<div class="deal"><div><strong>${esc(r.name)}</strong> <span class="chip c-am">Bloqueada</span><div class="note">${esc(r.mk)} · saída ${esc(r.date)}</div></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap"><span><strong>${nf(r.ids.length)}</strong> animais</span>${(() => { const pp = prepOf(r); return `<span class="note">a colocar <strong>${nf(pp.col)}</strong> (disponíveis −${PREP}%)</span>`; })()}<span class="note">${nf(r.nM)} M · ${nf(r.ids.length - r.nM)} F</span><span class="note">${r.kg ? nf(r.kg) + ' kg' : '—'}</span>${shared ? `<span class="chip c-na">${nf(shared)} também noutra alocação bloqueada</span>` : ''}${sold ? `<span class="chip c-bad">${nf(sold)} já vendidos noutro negócio</span>` : ''}</div>
-    <span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn" data-ressel="${r.id}">Selecionar na lista</button><button type="button" class="btn green" data-resconf="${r.id}">Confirmar venda</button><button type="button" class="btn" data-resdel="${r.id}">Desbloquear</button></span></div>`; }).join('')
+    <span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn dark" data-resedit="${r.id}">Reajustar critérios</button><button type="button" class="btn" data-ressel="${r.id}">Selecionar na lista</button><button type="button" class="btn green" data-resconf="${r.id}">Confirmar venda</button><button type="button" class="btn" data-resdel="${r.id}">Desbloquear</button></span></div>`; }).join('')
     : '<div class="empty">Ainda não há alocações bloqueadas. Selecione animais na lista, escreva o nome (cliente ou momento de saída) e carregue em "Bloquear alocação (sem vender)".</div>');
 }
 function renderDeals() {
-  renderRes();
+  renderRes(); renderResEdit();
   $('deals').innerHTML = deals.length ? deals.map((d) => `<div class="deal"><div><strong>${esc(d.name)}</strong><div class="note">${esc(d.mk)} · saída ${esc(d.date)}</div></div>
     <div style="display:flex;gap:20px"><span><strong>${nf(d.n)}</strong> animais</span><span class="note">${nf(d.nM)} M · ${nf(d.n - d.nM)} F</span><span class="note">${d.kg ? nf(d.kg) + ' kg' : '—'}</span></div>
     <span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn" data-toblock="${d.id}">Voltar a alocação bloqueada</button><button type="button" class="btn" data-unlock="${d.id}">Anular venda</button></span></div>`).join('') : '<div class="empty">Ainda não há negócios fechados. Selecione animais na lista, escreva o cliente ou negócio e carregue em "Fechar negócio e bloquear".</div>';
@@ -1657,6 +1658,34 @@ $('campoMain').addEventListener('click', (e) => {
 });
 $('campoMain').addEventListener('change', (e) => { const t = e.target; if (t.id === 'fcDate') { FC.date = t.value; } else if (t.id === 'fcSep') { FC.sep = t.value; } else if (t.id === 'fcHead') { FC.head = t.checked; } else return; fcSave(); renderCampo(); });
 
+// ---------- reajustar uma alocação bloqueada (não vendida) ----------
+let RES_EDIT = null;
+const CRIT_KEYS = ['mk', 'date', 'sex', 'n', 'pavg', 'pmin', 'pmax', 'imin', 'imax', 'farms', 'breedsOff', 'pontOff', 'pensOff', 'allocOver', 'cand', 'vacFut', 'onlyProto', 'exclRes', 'marg', 'anaWin', 'scope'];
+function critSnap() { const o = {}; CRIT_KEYS.forEach((k) => { if (S[k] !== undefined) o[k] = JSON.parse(JSON.stringify(S[k])); }); return o; }
+function resEditStart(id) {
+  const r = reservas.find((x) => String(x.id) === String(id)); if (!r) return;
+  RES_EDIT = r.id; sel = new Set();
+  if (r.crit) Object.assign(S, JSON.parse(JSON.stringify(r.crit)));
+  else { const k = Object.keys(MK).find((x) => MK[x].label === r.mk); if (k) S.mk = k; const d = dayOfCell(r.date); if (d > 0) S.date = iso(d); S.n = String(r.nPed || r.ids.length); }
+  S.tab = 'sim'; $('dealName').value = r.name; render(); window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function renderResEdit() {
+  const bar = $('resEditBar'); if (!bar) return; const r = RES_EDIT && reservas.find((x) => x.id === RES_EDIT);
+  if (!r) { RES_EDIT = null; bar.hidden = true; bar.style.display = 'none'; return; }
+  const cur = sel.size ? selected() : lastOut; const now = new Set(cur.map((o) => o.a.id)); const old = new Set(r.ids);
+  const entra = [...now].filter((id) => !old.has(id)).length, sai = [...old].filter((id) => !now.has(id)).length;
+  bar.hidden = false; bar.style.display = 'flex';
+  const html = `<div><strong>A reajustar a alocação bloqueada «${esc(r.name)}»</strong><div class="note">Mude os critérios à esquerda (mercado, data, n.º de animais, pesos, parques…). Ao guardar, a alocação fica com ${sel.size ? 'os animais selecionados' : 'o lote atual'}: <strong>${nf(now.size)}</strong> animais (antes ${nf(old.size)} · entram ${nf(entra)} · saem ${nf(sai)}).</div></div><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn dark" id="resEditSave" ${now.size ? '' : 'disabled'}>Guardar alterações</button><button type="button" class="btn" id="resEditCancel">Cancelar</button></span>`;
+  if (bar.dataset.h !== html) { bar.innerHTML = html; bar.dataset.h = html; } // não substituir os botões se nada mudou (o clique perdia-se)
+}
+function resEditSave() {
+  const r = reservas.find((x) => x.id === RES_EDIT); if (!r) return; const cur = sel.size ? selected() : lastOut; if (!cur.length) return;
+  snap('Reajustada "' + r.name + '"');
+  const k = cur.filter((o) => o.kg).map((o) => o.kg); const nSp = cur.filter((o) => o.spare).length; const nm = $('dealName').value.trim();
+  Object.assign(r, { name: nm || r.name, mk: lastM.label, date: fmt(lastL), nPed: cur.length - nSp, ids: cur.map((o) => o.a.id), nM: cur.filter((o) => o.a.m).length, kg: k.length ? Math.round(k.reduce((x, y) => x + y, 0) / k.length) : 0, crit: critSnap(), alterado: Date.now() });
+  store.set('mdp-reservas-v1', reservas); RES_EDIT = null; sel = new Set(); $('dealName').value = ''; render();
+  if (typeof alertMsg === 'function') alertMsg('Alocação «' + r.name + '» reajustada: ' + nf(r.ids.length) + ' animais.');
+}
 function download(name, text) {
   const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
@@ -1680,6 +1709,9 @@ document.addEventListener('click', (e) => {
   else if (t.dataset.resconf) { const r = reservas.find((x) => String(x.id) === t.dataset.resconf); if (r) { snap('Venda confirmada "' + r.name + '"'); const dm = dealMap(); const ids = r.ids.filter((id) => !dm[id]); const rows = DB.rows.filter((a) => ids.indexOf(a.id) >= 0);
       deals.push({ id: Date.now(), name: r.name, mk: r.mk, date: r.date, ids, n: ids.length, nM: rows.filter((a) => a.m).length, kg: r.kg }); store.set('mdp-negocios-v1', deals);
       reservas = reservas.filter((x) => x !== r); store.set('mdp-reservas-v1', reservas); alertMsg('Venda confirmada: ' + r.name + ' (' + nf(ids.length) + ' animais)' + (ids.length < r.ids.length ? ' · ' + nf(r.ids.length - ids.length) + ' já estavam vendidos noutro negócio e ficaram de fora' : '')); render(); } }
+  else if (t.dataset.resedit) { resEditStart(t.dataset.resedit); }
+  else if (t.dataset.resedit === undefined && t.id === 'resEditSave') { resEditSave(); }
+  else if (t.id === 'resEditCancel') { RES_EDIT = null; render(); }
   else if (t.dataset.ressel) { const r = reservas.find((x) => String(x.id) === t.dataset.ressel); if (r) { sel = new Set(r.ids); const inList = lastOut.filter((o) => sel.has(o.a.id)).length; render(); alertMsg(nf(inList) + ' de ' + nf(r.ids.length) + ' animais de "' + r.name + '" estão na lista com os critérios atuais.'); } }
   else if (t.dataset.unlock) { const d0 = deals.find((d) => String(d.id) === t.dataset.unlock); if (d0) snap('Anulada a venda "' + d0.name + '"'); deals = deals.filter((d) => String(d.id) !== t.dataset.unlock); store.set('mdp-negocios-v1', deals); render(); }
 });
@@ -1725,7 +1757,7 @@ $('resSave').onclick = () => {
   const s = selected(); const name = $('dealName').value.trim(); if (!s.length || !name) return;
   const k = s.filter((o) => o.kg).map((o) => o.kg);
   snap('Bloqueada "' + name + '"');
-  const nSp = s.filter((o) => o.spare).length; reservas.push({ id: Date.now(), name, mk: lastM.label, date: fmt(lastL), nPed: s.length - nSp, ids: s.map((o) => o.a.id), nM: s.filter((o) => o.a.m).length, kg: k.length ? Math.round(k.reduce((x, y) => x + y, 0) / k.length) : 0 });
+  const nSp = s.filter((o) => o.spare).length; reservas.push({ id: Date.now(), name, mk: lastM.label, date: fmt(lastL), nPed: s.length - nSp, ids: s.map((o) => o.a.id), nM: s.filter((o) => o.a.m).length, kg: k.length ? Math.round(k.reduce((x, y) => x + y, 0) / k.length) : 0, crit: critSnap() });
   store.set('mdp-reservas-v1', reservas); sel = new Set(); $('dealName').value = ''; render();
 };
 $('expRes').onclick = () => {
