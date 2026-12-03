@@ -284,11 +284,12 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
   <div id="aSections" style="display:flex;flex-direction:column;gap:18px;width:100%"></div>
 </main>
 <main id="campoMain" hidden style="flex-direction:column;align-items:stretch">
-  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;width:100%"><div><h1 style="font-size:28px">Folhas de campo · uma folha por parque</h1><p class="note" style="font-size:14px;margin:6px 0 0">Escolha a alocação a separar. Para cada parque sai uma folha com todos os animais do parque: os da alocação (separar), os elegíveis pelas regras do mercado e os não elegíveis, com o motivo. O ficheiro para a balança leva o destino de cada animal.</p></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div class="f" style="gap:2px"><label for="fcDate" style="font-size:12px">Data de saída (regras e peso previsto)</label><input id="fcDate" type="date"></div><button type="button" class="btn" id="fcClear">Limpar</button><button type="button" class="btn" id="fcPdf">Folhas de campo (PDF)</button><button type="button" class="btn dark" id="fcCsv">CSV para a balança</button></div></div>
+  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;width:100%"><div><h1 style="font-size:28px">Folhas de campo · separações por parque</h1><p class="note" style="font-size:14px;margin:6px 0 0">Escolha uma ou várias alocações a separar (A, B, C…). Sai um quadro resumo parques × alocações e uma folha por parque com o destino de cada animal (A, B, C ou Fica). O ficheiro para a balança leva o mesmo destino.</p></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div class="f" style="gap:2px"><label for="fcDate" style="font-size:12px">Data de saída (só para alocações sem data)</label><input id="fcDate" type="date"></div><button type="button" class="btn" id="fcClear">Limpar</button><button type="button" class="btn" id="fcPdf">Quadro + folhas de campo (PDF)</button><button type="button" class="btn dark" id="fcCsv">CSV para a balança</button></div></div>
   <div class="card" style="width:100%;gap:10px" id="fcList"></div>
   <div class="card" style="width:100%;gap:6px" id="fcPens"></div>
   <div id="fcSum" class="note" style="font-size:14px"></div>
+  <div id="fcMx" style="width:100%"></div>
   <div id="fcOut" style="display:flex;flex-direction:column;gap:14px;width:100%"></div>
   <div class="card" style="width:100%;gap:6px;padding:12px 16px"><div class="rowsb" style="flex-wrap:wrap"><span class="lbl">Colunas do CSV para a balança (pela ordem em que são marcadas)</span><button type="button" class="btn" id="fcTT">Formato Tru-Test (EID, VID, Alocacao, Parque)</button></div><span class="note" id="fcTTnote"></span><div class="chips" id="fcCols"></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center"><label class="note" style="display:inline-flex;gap:6px;align-items:center">Separador <select id="fcSep" style="width:auto"><option value=",">, (vírgula)</option><option value=";">; (ponto e vírgula)</option><option value="tab">Tabulação</option></select></label><label class="note" style="display:inline-flex;gap:6px;align-items:center"><input id="fcHead" type="checkbox" style="width:16px;height:16px;margin:0;accent-color:#247305"> Primeira linha com os nomes das colunas</label></div></div>
@@ -1575,17 +1576,17 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && Da
 setInterval(() => { if (!document.hidden) syncNow('periódico'); }, 60000);
 setTimeout(() => syncNow('abrir'), 2500);
 
-// ---------- Folhas de campo: uma folha por parque; a alocação escolhida define os elegíveis (PDF + CSV para a balança Tru-Test) ----------
-const FC = Object.assign({ al: '', pens: null, date: '', sep: ',', head: true, cols: ['tt_eid', 'tt_vid', 'tt_aloc', 'tt_parque'], allPen: false }, store.get('mdp-campo-v2', {}));
-if (!Array.isArray(FC.cols)) FC.cols = ['tt_eid', 'tt_vid', 'tt_aloc', 'tt_parque'];
-const fcSave = () => store.set('mdp-campo-v2', FC);
+// ---------- Folhas de campo: várias separações ao mesmo tempo (A, B, C…), uma folha por parque + quadro resumo (PDF) + CSV Tru-Test ----------
+const FC = Object.assign({ als: [], pens: null, date: '', sep: ',', head: true, cols: ['tt_eid', 'tt_vid', 'tt_aloc', 'tt_parque'] }, store.get('mdp-campo-v3', {}));
+if (!Array.isArray(FC.als)) FC.als = []; if (!Array.isArray(FC.cols)) FC.cols = ['tt_eid', 'tt_vid', 'tt_aloc', 'tt_parque'];
+const fcSave = () => store.set('mdp-campo-v3', FC);
+const FC_LET = 'ABCDEFGH'; const FC_CLR = ['#D7EBCB', '#CFE0F5', '#F8E0B8', '#EBD3EE', '#F6CFCB', '#D3EEEA', '#EFEFC8', '#E2DDD5'];
 const asciiTT = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7E]/g, '').replace(/[,;"]/g, ' ').trim();
 function chipOf(a) { const O = typeof origSrc === 'function' ? origSrc() : null; if (!O) return ''; const i = O.cols.indexOf('Chip (EID)'); if (i < 0) return ''; const v = origVal(O, a.id, i); return v ? String(v).replace(/\D/g, '') : ''; }
 const FC_TT = ['tt_eid', 'tt_vid', 'tt_aloc', 'tt_parque'];
-// destino de cada animal na separação: alocação escolhida (separar) ou FICA
-const fcDest = (r) => (r.sep ? asciiTT(r.lbl).slice(0, 30) : 'FICA');
+const fcDest = (r) => (r.conf ? 'CONFLITO' : r.to ? (r.to.letter + ' ' + asciiTT(r.to.label)).slice(0, 30) : 'FICA');
 const FC_COLS = [['tt_eid', 'EID', (r) => chipOf(r.a)], ['tt_vid', 'VID', (r) => 'PT' + r.a.id], ['tt_aloc', 'Alocacao', (r) => fcDest(r)], ['tt_parque', 'Parque', (r) => asciiTT(r.a.g)],
-  ['sia', 'N.º SIA', (r) => 'PT' + r.a.id], ['vid5', 'Últimos 5 dígitos', (r) => String(r.a.id).slice(-5)], ['sexo', 'Sexo', (r) => (r.a.m ? 'M' : 'F')], ['raca', 'Raça', (r) => r.a.breed], ['peso', 'Peso previsto (kg)', (r, L) => kgAt(r.a, L) || ''], ['eleg', 'Elegível', (r) => (r.el ? 'Sim' : 'Não')], ['motivo', 'Motivo', (r) => r.why || '']];
+  ['sia', 'N.º SIA', (r) => 'PT' + r.a.id], ['vid5', 'Últimos 5 dígitos', (r) => String(r.a.id).slice(-5)], ['sexo', 'Sexo', (r) => (r.a.m ? 'M' : 'F')], ['raca', 'Raça', (r) => r.a.breed], ['peso', 'Peso previsto (kg)', (r) => r.kg || ''], ['eleg', 'Elegível para', (r) => r.elFor.map((x) => x.letter).join(' ') || 'nenhuma'], ['motivo', 'Motivo', (r) => r.why || '']];
 function fcSources() {
   const byId = {}; DB.rows.forEach((a) => { byId[a.id] = a; }); const out = []; const secOf = {}; (DB.qsec || []).forEach(([n, s]) => { secOf[n] = s; });
   reservas.forEach((r) => out.push({ key: 'R:' + r.id, label: r.name, kind: 'Bloqueada', mk: r.mk, date: dayOfCell(r.date) > 0 ? dayOfCell(r.date) : null, ids: r.ids.filter((id) => byId[id]) }));
@@ -1595,57 +1596,76 @@ function fcSources() {
   return { out, byId };
 }
 function fcData() {
-  const { out } = fcSources(); const x = out.find((o) => o.key === FC.al) || null;
-  if (!x) return { out, x: null, pens: [], sel: [], rows: [], L: TODAY };
-  const d0 = FC.date ? Math.floor(Date.parse(FC.date) / DAY) : NaN; const L = isFinite(d0) ? d0 : (x.date || TODAY);
-  const mk = mkKeyFor(x.mk, x.label, x.sec); const R = eligFor(mk, L); const inA = new Set(x.ids);
-  const P = {}; DB.rows.forEach((a) => { const g = a.g || '?'; const s = P[g] || (P[g] = { g, tot: 0, el: 0, inA: 0 }); s.tot++; if (R.eligIds.has(a.id)) s.el++; if (inA.has(a.id)) s.inA++; });
-  const pens = Object.values(P).filter((s) => s.inA || s.el).sort((p, q) => (q.inA - p.inA) || (q.el - p.el) || p.g.localeCompare(q.g, 'pt', { numeric: true }));
-  const def = pens.filter((s) => s.inA).map((s) => s.g); const sel = Array.isArray(FC.pens) ? FC.pens.filter((g) => P[g]) : def;
-  const rows = DB.rows.filter((a) => sel.indexOf(a.g) >= 0).map((a) => { const el = R.eligIds.has(a.id); const sep = inA.has(a.id);
-    return { a, el, sep, lbl: x.label, why: el ? '' : (R.ST[a.id] || 'Fora dos critérios'), ord: sep ? 0 : el ? 1 : 2 }; })
-    .sort((p, q) => String(p.a.g).localeCompare(String(q.a.g), 'pt', { numeric: true }) || p.ord - q.ord || String(p.a.id).localeCompare(String(q.a.id)));
-  return { out, x, mk, L, pens, sel, rows, P };
+  const { out } = fcSources(); const d0 = FC.date ? Math.floor(Date.parse(FC.date) / DAY) : NaN; const Ldef = isFinite(d0) ? d0 : null;
+  const xs = FC.als.map((k) => out.find((o) => o.key === k)).filter(Boolean).slice(0, 8).map((x, i) => {
+    const L = x.date || Ldef || TODAY; const mk = mkKeyFor(x.mk, x.label, x.sec); const R = eligFor(mk, L);
+    return Object.assign({}, x, { letter: FC_LET[i], color: FC_CLR[i], L, mk, R, set: new Set(x.ids) }); });
+  if (!xs.length) return { out, xs, pens: [], sel: [], rows: [], P: {} };
+  const P = {}; DB.rows.forEach((a) => { const g = a.g || '?'; const s = P[g] || (P[g] = { g, tot: 0, by: {}, fica: 0, conf: 0, el: 0 }); s.tot++; });
+  const rowsAll = DB.rows.map((a) => {
+    const inn = xs.filter((x) => x.set.has(a.id)); const elFor = xs.filter((x) => x.R.eligIds.has(a.id)); const to = inn.length === 1 ? inn[0] : null; const conf = inn.length > 1;
+    const Lr = to ? to.L : xs[0].L; const why = elFor.length ? '' : (xs[0].R.ST[a.id] || 'Fora dos critérios');
+    return { a, inn, to, conf, elFor, why, kg: kgAt(a, Lr), ord: conf ? 0 : to ? 1 + xs.indexOf(to) : elFor.length ? 20 : 30 };
+  });
+  rowsAll.forEach((r) => { const s = P[r.a.g || '?']; if (r.conf) s.conf++; else if (r.to) s.by[r.to.letter] = (s.by[r.to.letter] || 0) + 1; else s.fica++; if (r.elFor.length) s.el++; });
+  const pens = Object.values(P).filter((s) => s.conf || Object.keys(s.by).length).sort((p, q) => { const sp = (s) => Object.values(s.by).reduce((t, v) => t + v, 0) + s.conf; return (sp(q) - sp(p)) || p.g.localeCompare(q.g, 'pt', { numeric: true }); });
+  const sel = Array.isArray(FC.pens) ? FC.pens.filter((g) => P[g]) : pens.map((s) => s.g);
+  const rows = rowsAll.filter((r) => sel.indexOf(r.a.g) >= 0).sort((p, q) => String(p.a.g).localeCompare(String(q.a.g), 'pt', { numeric: true }) || p.ord - q.ord || String(p.a.id).localeCompare(String(q.a.id)));
+  const allPens = Object.values(P).filter((s) => s.el).sort((p, q) => p.g.localeCompare(q.g, 'pt', { numeric: true }));
+  return { out, xs, pens, allPens, sel, rows, P };
 }
+function fcMatrix(D, forPdf) {
+  const pens = D.sel.map((g) => D.P[g]).filter(Boolean).sort((p, q) => p.g.localeCompare(q.g, 'pt', { numeric: true }));
+  const T = { tot: 0, fica: 0, conf: 0, by: {} }; pens.forEach((s) => { T.tot += s.tot; T.fica += s.fica; T.conf += s.conf; D.xs.forEach((x) => { T.by[x.letter] = (T.by[x.letter] || 0) + (s.by[x.letter] || 0); }); });
+  const th = D.xs.map((x) => `<th class="${forPdf ? 'r' : 'num'}" style="background:${x.color}">${x.letter} · ${esc(x.label)}<br><span style="font-weight:400">${esc(MK[x.mk].label)} · ${fmt(x.L)}</span></th>`).join('');
+  return `<table class="${forPdf ? 'mx' : ''}" style="${forPdf ? '' : 'min-width:0'}"><thead><tr><th>Parque</th><th class="${forPdf ? 'r' : 'num'}">Total</th>${th}<th class="${forPdf ? 'r' : 'num'}">Fica</th><th class="${forPdf ? 'r' : 'num'}">Conflitos</th></tr></thead><tbody>${pens.map((s) => `<tr><td class="mono"><b>${esc(s.g)}</b></td><td class="${forPdf ? 'r' : 'num'}">${nf(s.tot)}</td>${D.xs.map((x) => `<td class="${forPdf ? 'r' : 'num'}" style="background:${s.by[x.letter] ? x.color : 'transparent'}"><b>${s.by[x.letter] ? nf(s.by[x.letter]) : ''}</b></td>`).join('')}<td class="${forPdf ? 'r' : 'num'}">${nf(s.fica)}</td><td class="${forPdf ? 'r' : 'num'}">${s.conf ? '<b style="color:#8A1F14">' + nf(s.conf) + '</b>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td><b>Total</b></td><td class="${forPdf ? 'r' : 'num'}"><b>${nf(T.tot)}</b></td>${D.xs.map((x) => `<td class="${forPdf ? 'r' : 'num'}"><b>${nf(T.by[x.letter] || 0)}</b></td>`).join('')}<td class="${forPdf ? 'r' : 'num'}"><b>${nf(T.fica)}</b></td><td class="${forPdf ? 'r' : 'num'}"><b>${T.conf ? nf(T.conf) : ''}</b></td></tr></tfoot></table>`;
+}
+function fcDestCell(r) { return r.conf ? `<b style="color:#8A1F14">CONFLITO (${r.inn.map((x) => x.letter).join('+')})</b>` : r.to ? `<b>${r.to.letter}</b> · ${esc(r.to.label)}` : 'Fica'; }
 function renderCampo() {
   if (!DB) return; const D = fcData();
-  $('fcList').innerHTML = [['Bloqueada', 'Alocações bloqueadas'], ['Negócio', 'Negócios fechados na app'], ['Ficheiro', 'Alocações do ficheiro da Alexandra']].map(([k, t]) => { const xs = D.out.filter((o) => o.kind === k); if (!xs.length) return '';
-    return `<div class="f"><span class="lbl">${t}</span><div class="chips">${xs.map((o) => `<button type="button" data-fcal="${esc(o.key)}" aria-pressed="${FC.al === o.key}">${esc(o.label)} (${nf(o.ids.length)})</button>`).join('')}</div></div>`; }).join('');
-  $('fcDate').value = D.x ? (FC.date || iso(D.L)) : '';
-  if (!D.x) { $('fcPens').innerHTML = ''; $('fcSum').textContent = 'Escolha a alocação a separar.'; $('fcOut').innerHTML = ''; $('fcTTnote').textContent = ''; return; }
-  $('fcPens').innerHTML = `<div class="rowsb" style="flex-wrap:wrap"><span class="lbl">Parques (marcados por defeito os que têm animais desta alocação)</span><span><button type="button" class="btn link" id="fcPenDef">Repor</button><button type="button" class="btn link" id="fcPenAll">Todos com elegíveis</button></span></div><div class="chips">${D.pens.map((s) => `<button type="button" data-fcpen="${esc(s.g)}" aria-pressed="${D.sel.indexOf(s.g) >= 0}" title="${nf(s.tot)} no parque · ${nf(s.el)} elegíveis · ${nf(s.inA)} na alocação">${esc(s.g)} · ${nf(s.inA)}/${nf(s.el)}/${nf(s.tot)}</button>`).join('')}</div><span class="note">Em cada parque: na alocação / elegíveis / total do parque.</span>`;
-  const nSep = D.rows.filter((r) => r.sep).length, nEl = D.rows.filter((r) => r.el).length;
-  $('fcSum').innerHTML = `<strong>${esc(D.x.label)}</strong> · ${esc(MK[D.mk].label)} · saída ${fmt(D.L)} · ${nf(D.sel.length)} parques · <strong>${nf(nSep)}</strong> a separar · ${nf(nEl)} elegíveis · ${nf(D.rows.length - nEl)} não elegíveis`;
+  $('fcList').innerHTML = `<span class="note">Escolha até 8 alocações a separar ao mesmo tempo. Cada uma recebe uma letra (A, B, C…), que é a porta/lote no campo e na balança.</span>` + [['Bloqueada', 'Alocações bloqueadas'], ['Negócio', 'Negócios fechados na app'], ['Ficheiro', 'Alocações do ficheiro da Alexandra']].map(([k, t]) => { const xs = D.out.filter((o) => o.kind === k); if (!xs.length) return '';
+    return `<div class="f"><span class="lbl">${t}</span><div class="chips">${xs.map((o) => { const i = FC.als.indexOf(o.key); return `<button type="button" data-fcal="${esc(o.key)}" aria-pressed="${i >= 0}" ${i >= 0 ? `style="background:${FC_CLR[i]};color:#1F2A24;border-color:#4A0E0E"` : ''}>${i >= 0 ? '<b>' + FC_LET[i] + '</b> · ' : ''}${esc(o.label)} (${nf(o.ids.length)})</button>`; }).join('')}</div></div>`; }).join('');
+  if (!D.xs.length) { $('fcPens').innerHTML = ''; $('fcSum').textContent = 'Escolha as alocações a separar.'; $('fcMx').innerHTML = ''; $('fcOut').innerHTML = ''; $('fcTTnote').textContent = ''; $('fcDate').value = FC.date || ''; return; }
+  $('fcDate').value = FC.date || '';
+  $('fcPens').innerHTML = `<div class="rowsb" style="flex-wrap:wrap"><span class="lbl">Parques (marcados por defeito os que têm animais destas alocações)</span><span><button type="button" class="btn link" id="fcPenDef">Repor</button><button type="button" class="btn link" id="fcPenAll">Juntar todos os parques com elegíveis</button></span></div><div class="chips">${D.pens.concat(D.allPens.filter((s) => D.pens.indexOf(s) < 0)).map((s) => `<button type="button" data-fcpen="${esc(s.g)}" aria-pressed="${D.sel.indexOf(s.g) >= 0}">${esc(s.g)} · ${D.xs.map((x) => s.by[x.letter] ? x.letter + s.by[x.letter] : '').filter(Boolean).join(' ') || 'sem animais a separar'}</button>`).join('')}</div>`;
+  const nConf = D.rows.filter((r) => r.conf).length; const nTo = D.rows.filter((r) => r.to).length;
+  $('fcSum').innerHTML = `${D.xs.map((x) => `<span class="chip" style="background:${x.color};color:#1F2A24">${x.letter} · ${esc(x.label)}</span>`).join(' ')} · ${nf(D.sel.length)} parques · <strong>${nf(nTo)}</strong> a separar · ${nf(D.rows.length - nTo - nConf)} ficam${nConf ? ` · <span class="chip c-bad">${nf(nConf)} em conflito (estão em mais de uma alocação)</span>` : ''}`;
+  $('fcMx').innerHTML = `<section class="card" style="width:100%;gap:8px"><h2 style="font-size:17px">Quadro de separação · parques × alocações</h2><div class="tablewrap">${fcMatrix(D, false)}</div></section>`;
   const by = {}; D.rows.forEach((r) => { (by[r.a.g] = by[r.a.g] || []).push(r); });
   $('fcOut').innerHTML = Object.keys(by).map((g) => { const rs = by[g]; const s = D.P[g];
-    return `<section class="seccard"><div class="sh" style="background:#F3E6E4;color:#4A0E0E"><span class="mono">${esc(g)}</span><span style="font-weight:600">${nf(s.tot)} no parque · ${nf(s.el)} elegíveis · ${nf(s.inA)} a separar</span></div><div class="tablewrap"><table style="min-width:760px"><thead><tr><th></th><th>N.º SIA</th><th>Últimos 5</th><th>Sexo</th><th>Raça</th><th class="num">Peso prev.</th><th>Elegível</th><th>Destino</th><th>Motivo (não elegível)</th></tr></thead><tbody>${rs.map((r) => `<tr style="${r.sep ? 'background:#EEF4E9' : r.el ? '' : 'color:#8A938E'}"><td>☐</td><td class="mono">PT${r.a.id}</td><td class="mono"><strong>${String(r.a.id).slice(-5)}</strong></td><td>${r.a.m ? 'M' : 'F'}</td><td>${esc(r.a.breed)}</td><td class="num">${kgAt(r.a, D.L) ? nf(kgAt(r.a, D.L)) : '—'}</td><td>${r.el ? '<span class="chip c-ok">Sim</span>' : '<span class="chip c-bad">Não</span>'}</td><td>${r.sep ? '<strong>Separar</strong>' : 'Fica'}</td><td style="font-size:12px">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div></section>`; }).join('');
+    return `<section class="seccard"><div class="sh" style="background:#F3E6E4;color:#4A0E0E"><span class="mono">${esc(g)}</span><span style="font-weight:600">${nf(s.tot)} no parque · ${D.xs.map((x) => s.by[x.letter] ? x.letter + ': ' + nf(s.by[x.letter]) : '').filter(Boolean).join(' · ')} · fica ${nf(s.fica)}${s.conf ? ' · conflitos ' + nf(s.conf) : ''}</span></div><div class="tablewrap"><table style="min-width:780px"><thead><tr><th></th><th>N.º SIA</th><th>Últimos 5</th><th>Sexo</th><th>Raça</th><th class="num">Peso prev.</th><th>Destino</th><th>Elegível para</th><th>Motivo (não elegível)</th></tr></thead><tbody>${rs.map((r) => `<tr style="background:${r.conf ? '#FBE3E1' : r.to ? r.to.color : 'transparent'};${!r.to && !r.conf && !r.elFor.length ? 'color:#8A938E' : ''}"><td>☐</td><td class="mono">PT${r.a.id}</td><td class="mono"><strong>${String(r.a.id).slice(-5)}</strong></td><td>${r.a.m ? 'M' : 'F'}</td><td>${esc(r.a.breed)}</td><td class="num">${r.kg ? nf(r.kg) : '—'}</td><td>${fcDestCell(r)}</td><td>${r.elFor.map((x) => x.letter).join(' ') || '—'}</td><td style="font-size:12px">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div></section>`; }).join('');
   $('fcCols').innerHTML = FC_COLS.map(([k, l]) => `<button type="button" data-fccol="${k}" aria-pressed="${FC.cols.indexOf(k) >= 0}">${esc(l)}</button>`).join('');
   $('fcSep').value = FC.sep; $('fcHead').checked = !!FC.head;
   const nEid = D.rows.filter((r) => chipOf(r.a)).length;
-  $('fcTTnote').textContent = 'No ficheiro para a balança, cada animal dos parques escolhidos leva o destino: o nome da alocação (separar) ou FICA. Na Tru-Test use o campo "Alocacao" na separação (drafting). Chip eletrónico (EID) conhecido para ' + nf(nEid) + ' de ' + nf(D.rows.length) + ' animais' + (nEid < D.rows.length ? ' — os restantes ficam só com o VID (N.º SIA); o chip vem da API do e-Exploração.' : '.');
+  $('fcTTnote').textContent = 'No ficheiro para a balança, cada animal leva o destino: "A Nome da alocação", "B …", FICA ou CONFLITO. Na Tru-Test, configure uma porta por valor do campo "Alocacao" (drafting). Chip eletrónico (EID) conhecido para ' + nf(nEid) + ' de ' + nf(D.rows.length) + ' animais' + (nEid < D.rows.length ? ' — os restantes ficam só com o VID (N.º SIA); o chip vem da API do e-Exploração.' : '.');
 }
 function fcCsv() {
   const D = fcData(); if (!D.rows.length) return; const cols = FC_COLS.filter(([k]) => FC.cols.indexOf(k) >= 0).sort((p, q) => FC.cols.indexOf(p[0]) - FC.cols.indexOf(q[0])); const sep = FC.sep === 'tab' ? '\t' : FC.sep;
   const qq = (v) => { const s = String(v == null ? '' : v); return s.indexOf(sep) >= 0 || /["\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const lines = (FC.head ? [cols.map(([, l]) => qq(l)).join(sep)] : []).concat(D.rows.map((r) => cols.map(([, , f]) => qq(f(r, D.L))).join(sep)));
-  const name = 'Balanca_' + asciiTT(D.x.label).replace(/\s+/g, '_').slice(0, 40) + '_' + (D.sel.length === 1 ? asciiTT(D.sel[0]) + '_' : '') + fmt(D.L) + '.csv';
+  const lines = (FC.head ? [cols.map(([, l]) => qq(l)).join(sep)] : []).concat(D.rows.map((r) => cols.map(([, , f]) => qq(f(r))).join(sep)));
+  const name = 'Balanca_' + D.xs.map((x) => x.letter + '-' + asciiTT(x.label).replace(/\s+/g, '_').slice(0, 18)).join('_') + '_' + fmt(TODAY) + '.csv';
   const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function fcPdf() {
   const D = fcData(); if (!D.rows.length) return; const by = {}; D.rows.forEach((r) => { (by[r.a.g] = by[r.a.g] || []).push(r); });
-  const title = 'Folha_campo_' + asciiTT(D.x.label).replace(/\s+/g, '_').slice(0, 40) + '_' + fmt(D.L); const logo = (document.querySelector('.hbrand img') || {}).src || '';
+  const title = 'Folhas_campo_' + D.xs.map((x) => x.letter + '-' + asciiTT(x.label).replace(/\s+/g, '_').slice(0, 18)).join('_') + '_' + fmt(TODAY); const logo = (document.querySelector('.hbrand img') || {}).src || '';
+  const legend = D.xs.map((x) => `<span class="lg" style="background:${x.color}"><b>${x.letter}</b> · ${esc(x.label)} · ${esc(MK[x.mk].label)} · saída ${fmt(x.L)}</span>`).join(' ');
+  const head = (t) => `<div class="h"><div><h1>${t}</h1><p class="sub">Gerada a ${fmt(TODAY)} · Monte do Pasto · Master Allocation</p></div>${logo ? `<img src="${logo}" alt="Monte do Pasto">` : ''}</div><div class="leg">${legend}</div>`;
+  const cover = `<div class="pg">${head('Quadro de separação · parques × alocações')}${fcMatrix(D, true)}<p class="f">Cada letra é uma porta/lote. "Fica": o animal volta ao parque. "Conflitos": o animal está em mais do que uma das alocações escolhidas — decidir antes de separar.</p></div>`;
   const pages = Object.keys(by).map((g) => { const rs = by[g]; const s = D.P[g];
-    return `<div class="pg"><div class="h"><div><h1>Folha de campo · <span class="mono">${esc(g)}</span></h1><p class="sub">Separação para <b>${esc(D.x.label)}</b> · ${esc(MK[D.mk].label)} · saída ${fmt(D.L)} · gerada a ${fmt(TODAY)}</p></div>${logo ? `<img src="${logo}" alt="Monte do Pasto">` : ''}</div>
-      <div class="k"><span>No parque: <b>${nf(s.tot)}</b></span><span>Elegíveis: <b>${nf(s.el)}</b></span><span>A separar: <b>${nf(s.inA)}</b></span><span>Separados: ______</span><span>Responsável: ____________________</span><span>Data: ___/___/______</span></div>
-      <table><thead><tr><th class="c">✓</th><th>N.º SIA</th><th>Últimos 5</th><th>Sexo</th><th>Raça</th><th class="r">Peso prev.</th><th>Elegível</th><th>Destino</th><th>Motivo / Observações</th></tr></thead><tbody>${rs.map((r) => `<tr class="${r.sep ? 'sep' : r.el ? '' : 'no'}"><td class="c">☐</td><td class="mono">PT${r.a.id}</td><td class="mono big">${String(r.a.id).slice(-5)}</td><td>${r.a.m ? 'M' : 'F'}</td><td>${esc(r.a.breed)}</td><td class="r">${kgAt(r.a, D.L) ? nf(kgAt(r.a, D.L)) : '—'}</td><td>${r.el ? 'Sim' : 'Não'}</td><td><b>${r.sep ? 'SEPARAR' : 'Fica'}</b></td><td class="obs">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div>`; }).join('');
+    return `<div class="pg">${head('Folha de campo · <span class="mono">' + esc(g) + '</span>')}
+      <div class="k"><span>No parque: <b>${nf(s.tot)}</b></span>${D.xs.map((x) => s.by[x.letter] ? `<span style="background:${x.color};padding:1px 6px;border-radius:4px">${x.letter}: <b>${nf(s.by[x.letter])}</b></span>` : '').join('')}<span>Fica: <b>${nf(s.fica)}</b></span>${s.conf ? `<span style="color:#8A1F14">Conflitos: <b>${nf(s.conf)}</b></span>` : ''}<span>Responsável: ________________</span><span>Data: ___/___/____</span></div>
+      <table><thead><tr><th class="c">✓</th><th>N.º SIA</th><th>Últimos 5</th><th>Sexo</th><th>Raça</th><th class="r">Peso prev.</th><th>Destino</th><th>Eleg. p/</th><th>Motivo / Observações</th></tr></thead><tbody>${rs.map((r) => `<tr style="background:${r.conf ? '#FBE3E1' : r.to ? r.to.color : '#fff'};${!r.to && !r.conf && !r.elFor.length ? 'color:#8A938E' : ''}"><td class="c">☐</td><td class="mono">PT${r.a.id}</td><td class="mono big">${String(r.a.id).slice(-5)}</td><td>${r.a.m ? 'M' : 'F'}</td><td>${esc(r.a.breed)}</td><td class="r">${r.kg ? nf(r.kg) : '—'}</td><td>${r.conf ? '<b>CONFLITO ' + r.inn.map((x) => x.letter).join('+') + '</b>' : r.to ? '<b class="dl">' + r.to.letter + '</b> ' + esc(r.to.label) : 'Fica'}</td><td>${r.elFor.map((x) => x.letter).join(' ') || '—'}</td><td class="obs">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div>`; }).join('');
   const html = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
-  @page{size:A4;margin:11mm}body{font-family:Inter,Segoe UI,Arial,sans-serif;color:#1F2A24;font-size:10px;margin:0}.pg{page-break-after:always}.pg:last-child{page-break-after:auto}
-  .h{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #4A0E0E;padding-bottom:6px;margin-bottom:6px}.h img{height:32px}
-  h1{font-size:16px;color:#4A0E0E;margin:0}.sub{color:#5C6660;margin:2px 0 0}.k{display:flex;gap:14px;flex-wrap:wrap;background:#F4F1EC;border-radius:5px;padding:6px 8px;margin-bottom:6px}
-  table{width:100%;border-collapse:collapse}th{text-align:left;font-size:9px;color:#5C6660;padding:3px 4px;border-bottom:1px solid #CFC8BC}td{padding:3px 4px;border-bottom:1px solid #ECE7DF}
-  tr.sep td{background:#E9F2E4}tr.no td{color:#8A938E}.c{width:12px;font-size:13px;text-align:center}.mono{font-family:Consolas,monospace}.big{font-size:12.5px;font-weight:700;color:#1F2A24}.r{text-align:right}.obs{width:26%;font-size:9px}
-  tr{page-break-inside:avoid}thead{display:table-header-group}</style></head><body>${pages}</body></html>`;
+  @page{size:A4;margin:10mm}body{font-family:Inter,Segoe UI,Arial,sans-serif;color:#1F2A24;font-size:10px;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.pg{page-break-after:always}.pg:last-child{page-break-after:auto}
+  .h{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #4A0E0E;padding-bottom:5px;margin-bottom:5px}.h img{height:30px}h1{font-size:15px;color:#4A0E0E;margin:0}.sub{color:#5C6660;margin:2px 0 0;font-size:9px}
+  .leg{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}.lg{padding:2px 7px;border-radius:4px;font-size:9.5px}
+  .k{display:flex;gap:12px;flex-wrap:wrap;align-items:center;background:#F4F1EC;border-radius:5px;padding:5px 8px;margin-bottom:6px}
+  table{width:100%;border-collapse:collapse}th{text-align:left;font-size:9px;color:#3F4A44;padding:3px 4px;border-bottom:1px solid #CFC8BC;vertical-align:bottom}td{padding:3px 4px;border-bottom:1px solid #E2DDD5}
+  .mx td,.mx th{border:1px solid #CFC8BC;font-size:10.5px;padding:4px 6px}.mx tfoot td{border-top:2px solid #4A0E0E}
+  .c{width:12px;font-size:13px;text-align:center}.mono{font-family:Consolas,monospace}.big{font-size:12.5px;font-weight:700}.r{text-align:right}.obs{width:24%;font-size:8.5px}.dl{font-size:13px}.f{margin-top:8px;color:#5C6660;font-size:9px}
+  tr{page-break-inside:avoid}thead{display:table-header-group}</style></head><body>${cover}${pages}</body></html>`;
   let fr = document.getElementById('pdfFrame'); if (fr) fr.remove();
   fr = document.createElement('iframe'); fr.id = 'pdfFrame'; fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(fr);
   const d = fr.contentWindow.document; d.open(); d.write(html); d.close();
@@ -1654,45 +1674,17 @@ function fcPdf() {
 }
 $('campoMain').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.fcal) { FC.al = FC.al === b.dataset.fcal ? '' : b.dataset.fcal; FC.pens = null; FC.date = ''; fcSave(); renderCampo(); }
+  if (b.dataset.fcal) { const k = b.dataset.fcal; const i = FC.als.indexOf(k); if (i >= 0) FC.als.splice(i, 1); else if (FC.als.length < 8) FC.als.push(k); FC.pens = null; fcSave(); renderCampo(); }
   else if (b.dataset.fcpen) { const D = fcData(); const s = D.sel.slice(); const g = b.dataset.fcpen; const i = s.indexOf(g); if (i >= 0) s.splice(i, 1); else s.push(g); FC.pens = s; fcSave(); renderCampo(); }
   else if (b.id === 'fcPenDef') { FC.pens = null; fcSave(); renderCampo(); }
-  else if (b.id === 'fcPenAll') { FC.pens = fcData().pens.map((s) => s.g); fcSave(); renderCampo(); }
+  else if (b.id === 'fcPenAll') { const D = fcData(); FC.pens = Array.from(new Set(D.pens.map((s) => s.g).concat(D.allPens.map((s) => s.g)))); fcSave(); renderCampo(); }
   else if (b.dataset.fccol) { const k = b.dataset.fccol; const i = FC.cols.indexOf(k); if (i >= 0) FC.cols.splice(i, 1); else FC.cols.push(k); fcSave(); renderCampo(); }
   else if (b.id === 'fcTT') { FC.cols = FC_TT.slice(); FC.sep = ','; FC.head = true; fcSave(); renderCampo(); }
-  else if (b.id === 'fcClear') { FC.al = ''; FC.pens = null; FC.date = ''; fcSave(); renderCampo(); }
+  else if (b.id === 'fcClear') { FC.als = []; FC.pens = null; FC.date = ''; fcSave(); renderCampo(); }
   else if (b.id === 'fcPdf') fcPdf(); else if (b.id === 'fcCsv') fcCsv();
 });
 $('campoMain').addEventListener('change', (e) => { const t = e.target; if (t.id === 'fcDate') { FC.date = t.value; } else if (t.id === 'fcSep') { FC.sep = t.value; } else if (t.id === 'fcHead') { FC.head = t.checked; } else return; fcSave(); renderCampo(); });
 
-// ---------- reajustar uma alocação bloqueada (não vendida) ----------
-let RES_EDIT = null;
-const CRIT_KEYS = ['mk', 'date', 'sex', 'n', 'pavg', 'pmin', 'pmax', 'imin', 'imax', 'farms', 'breedsOff', 'pontOff', 'pensOff', 'allocOver', 'cand', 'vacFut', 'onlyProto', 'exclRes', 'marg', 'anaWin', 'scope'];
-function critSnap() { const o = {}; CRIT_KEYS.forEach((k) => { if (S[k] !== undefined) o[k] = JSON.parse(JSON.stringify(S[k])); }); return o; }
-function resEditStart(id) {
-  const r = reservas.find((x) => String(x.id) === String(id)); if (!r) return;
-  RES_EDIT = r.id; sel = new Set();
-  if (r.crit) Object.assign(S, JSON.parse(JSON.stringify(r.crit)));
-  else { const k = Object.keys(MK).find((x) => MK[x].label === r.mk); if (k) S.mk = k; const d = dayOfCell(r.date); if (d > 0) S.date = iso(d); S.n = String(r.nPed || r.ids.length); }
-  S.tab = 'sim'; $('dealName').value = r.name; render(); window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-function renderResEdit() {
-  const bar = $('resEditBar'); if (!bar) return; const r = RES_EDIT && reservas.find((x) => x.id === RES_EDIT);
-  if (!r) { RES_EDIT = null; bar.hidden = true; bar.style.display = 'none'; return; }
-  const cur = sel.size ? selected() : lastOut; const now = new Set(cur.map((o) => o.a.id)); const old = new Set(r.ids);
-  const entra = [...now].filter((id) => !old.has(id)).length, sai = [...old].filter((id) => !now.has(id)).length;
-  bar.hidden = false; bar.style.display = 'flex';
-  const html = `<div><strong>A reajustar a alocação bloqueada «${esc(r.name)}»</strong><div class="note">Mude os critérios à esquerda (mercado, data, n.º de animais, pesos, parques…). Ao guardar, a alocação fica com ${sel.size ? 'os animais selecionados' : 'o lote atual'}: <strong>${nf(now.size)}</strong> animais (antes ${nf(old.size)} · entram ${nf(entra)} · saem ${nf(sai)}).</div></div><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn dark" id="resEditSave" ${now.size ? '' : 'disabled'}>Guardar alterações</button><button type="button" class="btn" id="resEditCancel">Cancelar</button></span>`;
-  if (bar.dataset.h !== html) { bar.innerHTML = html; bar.dataset.h = html; } // não substituir os botões se nada mudou (o clique perdia-se)
-}
-function resEditSave() {
-  const r = reservas.find((x) => x.id === RES_EDIT); if (!r) return; const cur = sel.size ? selected() : lastOut; if (!cur.length) return;
-  snap('Reajustada "' + r.name + '"');
-  const k = cur.filter((o) => o.kg).map((o) => o.kg); const nSp = cur.filter((o) => o.spare).length; const nm = $('dealName').value.trim();
-  Object.assign(r, { name: nm || r.name, mk: lastM.label, date: fmt(lastL), nPed: cur.length - nSp, ids: cur.map((o) => o.a.id), nM: cur.filter((o) => o.a.m).length, kg: k.length ? Math.round(k.reduce((x, y) => x + y, 0) / k.length) : 0, crit: critSnap(), alterado: Date.now() });
-  store.set('mdp-reservas-v1', reservas); RES_EDIT = null; sel = new Set(); $('dealName').value = ''; render();
-  if (typeof alertMsg === 'function') alertMsg('Alocação «' + r.name + '» reajustada: ' + nf(r.ids.length) + ' animais.');
-}
 function download(name, text) {
   const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
