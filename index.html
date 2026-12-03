@@ -290,6 +290,7 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
   <div class="card" style="width:100%;gap:6px" id="fcPens"></div>
   <div id="fcSum" class="note" style="font-size:14px"></div>
   <div id="fcMx" style="width:100%"></div>
+  <div id="otBox" style="width:100%"></div>
   <div id="fcOut" style="display:flex;flex-direction:column;gap:14px;width:100%"></div>
   <div class="card" style="width:100%;gap:6px;padding:12px 16px"><div class="rowsb" style="flex-wrap:wrap"><span class="lbl">Colunas do CSV para a balança (pela ordem em que são marcadas)</span><button type="button" class="btn" id="fcTT">Formato Tru-Test (EID, VID, Alocacao, Parque)</button></div><span class="note" id="fcTTnote"></span><div class="chips" id="fcCols"></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center"><label class="note" style="display:inline-flex;gap:6px;align-items:center">Separador <select id="fcSep" style="width:auto"><option value=",">, (vírgula)</option><option value=";">; (ponto e vírgula)</option><option value="tab">Tabulação</option></select></label><label class="note" style="display:inline-flex;gap:6px;align-items:center"><input id="fcHead" type="checkbox" style="width:16px;height:16px;margin:0;accent-color:#247305"> Primeira linha com os nomes das colunas</label></div></div>
@@ -1595,11 +1596,11 @@ function fcSources() {
   Object.keys(g).sort((x, y) => x.localeCompare(y, 'pt')).forEach((n) => { const info = typeof allocDateInfo === 'function' ? allocDateInfo(n) : null; out.push({ key: 'A:' + n, label: n, kind: 'Ficheiro', sec: secOf[n] || '', mk: '', date: info && info.d ? info.d : null, ids: g[n] }); });
   return { out, byId };
 }
-function fcData() {
+function fcData(OV) {
   const { out } = fcSources(); const d0 = FC.date ? Math.floor(Date.parse(FC.date) / DAY) : NaN; const Ldef = isFinite(d0) ? d0 : null;
   const xs = FC.als.map((k) => out.find((o) => o.key === k)).filter(Boolean).slice(0, 8).map((x, i) => {
     const L = x.date || Ldef || TODAY; const mk = mkKeyFor(x.mk, x.label, x.sec); const R = eligFor(mk, L);
-    return Object.assign({}, x, { letter: FC_LET[i], color: FC_CLR[i], L, mk, R, set: new Set(x.ids) }); });
+    return Object.assign({}, x, { letter: FC_LET[i], color: FC_CLR[i], L, mk, R, set: new Set((OV && OV[x.key]) || x.ids) }); });
   if (!xs.length) return { out, xs, pens: [], sel: [], rows: [], P: {} };
   const P = {}; DB.rows.forEach((a) => { const g = a.g || '?'; const s = P[g] || (P[g] = { g, tot: 0, by: {}, kg: {}, kgN: {}, sk: 0, sn: 0, fica: 0, conf: 0, el: 0 }); s.tot++; });
   const rowsAll = DB.rows.map((a) => {
@@ -1620,15 +1621,15 @@ function fcOrder(D) {
   const v = (s) => { if (so.k === 'g') return null; if (so.k === 'tot') return s.tot; if (so.k === 'fica') return s.fica; if (so.k === 'conf') return s.conf; if (so.k === 'kg') return s.sn ? s.sk / s.sn : -1; if (so.k === 'sep') return Object.values(s.by).reduce((t, x) => t + x, 0); return s.by[so.k] || 0; };
   return gs.slice().sort((p, q) => { const a = D.P[p], b = D.P[q]; const c = so.k === 'g' ? p.localeCompare(q, 'pt', { numeric: true }) : (v(a) - v(b)); return (c * so.d) || p.localeCompare(q, 'pt', { numeric: true }); });
 }
-function fcMatrix(D, forPdf) {
+function fcMatrix(D, forPdf, ro) {
   const pens = fcOrder(D).map((g) => D.P[g]); const so = FC.sort || { k: 'g', d: 1 }; const man = so.k === 'man';
   const T = { tot: 0, fica: 0, conf: 0, by: {}, kg: {}, kgN: {}, sk: 0, sn: 0 };
   pens.forEach((s) => { T.tot += s.tot; T.fica += s.fica; T.conf += s.conf; T.sk += s.sk; T.sn += s.sn; D.xs.forEach((x) => { const L = x.letter; T.by[L] = (T.by[L] || 0) + (s.by[L] || 0); T.kg[L] = (T.kg[L] || 0) + (s.kg[L] || 0); T.kgN[L] = (T.kgN[L] || 0) + (s.kgN[L] || 0); }); });
   const n = forPdf ? 'r' : 'num'; const avg = (k, c) => (c ? nf(Math.round(k / c)) + ' kg' : '');
   const kgl = (k, c) => (c ? `<br><span style="font-weight:400;font-size:${forPdf ? '9px' : '12px'};color:#3F4A44">⌀ ${avg(k, c)}</span>` : '');
-  const H = (k, html) => forPdf ? html : `<button type="button" class="btn link" data-fcsort="${k}" style="font:inherit;color:inherit;padding:0;text-align:inherit;cursor:pointer">${html}${so.k === k ? (so.d > 0 ? ' ▲' : ' ▼') : ''}</button>`;
+  const H = (k, html) => forPdf || ro ? html : `<button type="button" class="btn link" data-fcsort="${k}" style="font:inherit;color:inherit;padding:0;text-align:inherit;cursor:pointer">${html}${so.k === k ? (so.d > 0 ? ' ▲' : ' ▼') : ''}</button>`;
   const th = D.xs.map((x) => `<th class="${n}" style="background:${x.color}">${H(x.letter, `${x.letter} · ${esc(x.label)}`)}<br><span style="font-weight:400">${esc(MK[x.mk].label)} · ${fmt(x.L)}</span><br><span style="font-weight:400">n.º · peso médio</span></th>`).join('');
-  const ord = (i, g) => forPdf ? `<td class="r" style="color:#5C6660">${i + 1}</td>` : `<td style="white-space:nowrap"><span class="mono" style="color:#5C6660;display:inline-block;min-width:22px">${i + 1}</span><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="-1" title="Subir" ${i ? '' : 'disabled'}>↑</button><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="1" title="Descer" ${i < pens.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="top" title="Passar para o início" ${i ? '' : 'disabled'}>⤒</button></td>`;
+  const ord = (i, g) => forPdf || ro ? `<td class="r" style="color:#5C6660">${i + 1}</td>` : `<td style="white-space:nowrap"><span class="mono" style="color:#5C6660;display:inline-block;min-width:22px">${i + 1}</span><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="-1" title="Subir" ${i ? '' : 'disabled'}>↑</button><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="1" title="Descer" ${i < pens.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="btn link" data-fcmv="${esc(g)}" data-d="top" title="Passar para o início" ${i ? '' : 'disabled'}>⤒</button></td>`;
   return `<table class="${forPdf ? 'mx' : ''}" style="${forPdf ? '' : 'min-width:0'}"><thead><tr><th>${forPdf ? 'Ordem' : H('man', 'Ordem')}</th><th>${H('g', 'Parque')}</th><th class="${n}">${H('tot', 'Total')}</th>${th}<th class="${n}">${H('sep', 'A separar')}</th><th class="${n}">${H('kg', 'Peso médio<br>a separar')}</th><th class="${n}">${H('fica', 'Fica')}</th><th class="${n}">${H('conf', 'Conflitos')}</th></tr></thead><tbody>${pens.map((s, i) => `<tr>${ord(i, s.g)}<td class="mono"><b>${esc(s.g)}</b></td><td class="${n}">${nf(s.tot)}</td>${D.xs.map((x) => { const L = x.letter; return `<td class="${n}" style="background:${s.by[L] ? x.color : 'transparent'}">${s.by[L] ? '<b>' + nf(s.by[L]) + '</b>' + kgl(s.kg[L], s.kgN[L]) : ''}</td>`; }).join('')}<td class="${n}"><b>${nf(Object.values(s.by).reduce((t, v) => t + v, 0))}</b></td><td class="${n}">${avg(s.sk, s.sn)}</td><td class="${n}">${nf(s.fica)}</td><td class="${n}">${s.conf ? '<b style="color:#8A1F14">' + nf(s.conf) + '</b>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td></td><td><b>Total</b></td><td class="${n}"><b>${nf(T.tot)}</b></td>${D.xs.map((x) => { const L = x.letter; return `<td class="${n}"><b>${nf(T.by[L] || 0)}</b>${kgl(T.kg[L], T.kgN[L])}</td>`; }).join('')}<td class="${n}"><b>${nf(Object.values(T.by).reduce((t, v) => t + v, 0))}</b></td><td class="${n}"><b>${avg(T.sk, T.sn)}</b></td><td class="${n}"><b>${nf(T.fica)}</b></td><td class="${n}"><b>${T.conf ? nf(T.conf) : ''}</b></td></tr></tfoot></table>`;
 }
 function fcDestCell(r) { return r.conf ? `<b style="color:#8A1F14">CONFLITO (${r.inn.map((x) => x.letter).join('+')})</b>` : r.to ? `<b>${r.to.letter}</b> · ${esc(r.to.label)}` : 'Fica'; }
@@ -1636,12 +1637,13 @@ function renderCampo() {
   if (!DB) return; const D = fcData();
   $('fcList').innerHTML = `<span class="note">Escolha até 8 alocações a separar ao mesmo tempo. Cada uma recebe uma letra (A, B, C…), que é a porta/lote no campo e na balança.</span>` + [['Bloqueada', 'Alocações bloqueadas'], ['Negócio', 'Negócios fechados na app'], ['Ficheiro', 'Alocações do ficheiro da Alexandra']].map(([k, t]) => { const xs = D.out.filter((o) => o.kind === k); if (!xs.length) return '';
     return `<div class="f"><span class="lbl">${t}</span><div class="chips">${xs.map((o) => { const i = FC.als.indexOf(o.key); return `<button type="button" data-fcal="${esc(o.key)}" aria-pressed="${i >= 0}" ${i >= 0 ? `style="background:${FC_CLR[i]};color:#1F2A24;border-color:#4A0E0E"` : ''}>${i >= 0 ? '<b>' + FC_LET[i] + '</b> · ' : ''}${esc(o.label)} (${nf(o.ids.length)})</button>`; }).join('')}</div></div>`; }).join('');
-  if (!D.xs.length) { $('fcPens').innerHTML = ''; $('fcSum').textContent = 'Escolha as alocações a separar.'; $('fcMx').innerHTML = ''; $('fcOut').innerHTML = ''; $('fcTTnote').textContent = ''; $('fcDate').value = FC.date || ''; return; }
+  if (!D.xs.length) { $('fcPens').innerHTML = ''; $('fcSum').textContent = 'Escolha as alocações a separar.'; $('fcMx').innerHTML = ''; $('otBox').innerHTML = ''; $('fcOut').innerHTML = ''; $('fcTTnote').textContent = ''; $('fcDate').value = FC.date || ''; return; }
   $('fcDate').value = FC.date || '';
   $('fcPens').innerHTML = `<div class="rowsb" style="flex-wrap:wrap"><span class="lbl">Parques (marcados por defeito os que têm animais destas alocações)</span><span><button type="button" class="btn link" id="fcPenDef">Repor</button><button type="button" class="btn link" id="fcPenAll">Juntar todos os parques com elegíveis</button></span></div><div class="chips">${D.pens.concat(D.allPens.filter((s) => D.pens.indexOf(s) < 0)).map((s) => `<button type="button" data-fcpen="${esc(s.g)}" aria-pressed="${D.sel.indexOf(s.g) >= 0}">${esc(s.g)} · ${D.xs.map((x) => s.by[x.letter] ? x.letter + s.by[x.letter] : '').filter(Boolean).join(' ') || 'sem animais a separar'}</button>`).join('')}</div>`;
   const nConf = D.rows.filter((r) => r.conf).length; const nTo = D.rows.filter((r) => r.to).length;
   $('fcSum').innerHTML = `${D.xs.map((x) => `<span class="chip" style="background:${x.color};color:#1F2A24">${x.letter} · ${esc(x.label)}</span>`).join(' ')} · ${nf(D.sel.length)} parques · <strong>${nf(nTo)}</strong> a separar · ${nf(D.rows.length - nTo - nConf)} ficam${nConf ? ` · <span class="chip c-bad">${nf(nConf)} em conflito (estão em mais de uma alocação)</span>` : ''}`;
   $('fcMx').innerHTML = `<section class="card" style="width:100%;gap:8px"><div class="rowsb" style="flex-wrap:wrap"><h2 style="font-size:17px">Quadro de separação · parques × alocações</h2><span class="note">Ordenar: clique no título de uma coluna (2.º clique inverte) ou use ↑ ↓ ⤒ para pôr os parques pela ordem do trabalho no campo. As folhas e o PDF seguem esta ordem. <button type="button" class="btn link" id="fcOrdReset">Repor (por nome)</button></span></div><div class="tablewrap">${fcMatrix(D, false)}</div></section>`;
+  otRender(D);
   const by = {}; D.rows.forEach((r) => { (by[r.a.g] = by[r.a.g] || []).push(r); });
   $('fcOut').innerHTML = fcOrder(D).filter((g) => by[g]).map((g) => { const rs = by[g]; const s = D.P[g];
     return `<section class="seccard"><div class="sh" style="background:#F3E6E4;color:#4A0E0E"><span class="mono">${esc(g)}</span><span style="font-weight:600">${nf(s.tot)} no parque · ${D.xs.map((x) => s.by[x.letter] ? x.letter + ': ' + nf(s.by[x.letter]) : '').filter(Boolean).join(' · ')} · fica ${nf(s.fica)}${s.conf ? ' · conflitos ' + nf(s.conf) : ''}</span></div><div class="tablewrap"><table style="min-width:780px"><thead><tr><th></th><th>N.º SIA</th><th>Últimos 5</th><th>Sexo</th><th>Raça</th><th class="num">Peso prev.</th><th>Destino</th><th>Elegível para</th><th>Motivo (não elegível)</th></tr></thead><tbody>${rs.map((r) => `<tr style="background:${r.conf ? '#FBE3E1' : r.to ? r.to.color : 'transparent'};${!r.to && !r.conf && !r.elFor.length ? 'color:#8A938E' : ''}"><td>☐</td><td class="mono">PT${r.a.id}</td><td class="mono"><strong>${String(r.a.id).slice(-5)}</strong></td><td>${r.a.m ? 'M' : 'F'}</td><td>${esc(r.a.breed)}</td><td class="num">${r.kg ? nf(r.kg) : '—'}</td><td>${fcDestCell(r)}</td><td>${r.elFor.map((x) => x.letter).join(' ') || '—'}</td><td style="font-size:12px">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div></section>`; }).join('');
@@ -1699,6 +1701,125 @@ $('campoMain').addEventListener('click', (e) => {
 });
 $('campoMain').addEventListener('change', (e) => { const t = e.target; if (t.id === 'fcDate') { FC.date = t.value; } else if (t.id === 'fcSep') { FC.sep = t.value; } else if (t.id === 'fcHead') { FC.head = t.checked; } else return; fcSave(); renderCampo(); });
 
+// ---------- Sugerir a melhor divisão entre as alocações escolhidas (menos parques mexidos, menos separações) ----------
+const OT = { marg: 10, res: null, sig: '' };
+function otSrc(key) { const id = key.slice(2); return key[0] === 'R' ? reservas.find((r) => String(r.id) === id) : key[0] === 'D' ? deals.find((d) => String(d.id) === id) : null; }
+function otElig(src, x) {
+  if (!src || !src.crit) return x.R.eligIds;
+  const sv = S, gr = DB.green;
+  S = Object.assign({}, DEF, src.crit, { mk: x.mk, date: iso(x.L), pmin: '', pmax: '', pavg: '', n: '', exclRes: false, pensOff: [] });
+  try { return compute(x.L, true).eligIds; } catch (e) { return x.R.eligIds; } finally { S = sv; DB.green = gr; }
+}
+function otMetrics(asg, keyOf) { // asg: id -> letra
+  const P = {}; DB.rows.forEach((a) => { const g = a.g || '?'; const s = P[g] || (P[g] = { n: 0, grp: new Set() }); s.n++; const L = asg[a.id]; if (L) s.grp.add(L); else s.left = true; });
+  let pens = 0, seps = 0; Object.values(P).forEach((s) => { if (!s.grp.size) return; pens++; seps += s.grp.size + (s.left ? 1 : 0) - 1; });
+  return { pens, seps };
+}
+function otRun() {
+  const D = fcData(); const xs = D.xs; const marg = Math.max(0, num(OT.marg) || 0) / 100; const byId = {}; DB.rows.forEach((a) => { byId[a.id] = a; });
+  const chosen = new Set(xs.map((x) => x.key)); const locked = new Set();
+  reservas.forEach((r) => { if (!chosen.has('R:' + r.id)) r.ids.forEach((id) => locked.add(id)); }); deals.forEach((d) => { if (!chosen.has('D:' + d.id)) d.ids.forEach((id) => locked.add(id)); });
+  const fixed = {}; xs.filter((x) => x.key[0] === 'A').forEach((x) => x.ids.forEach((id) => { if (!fixed[id]) fixed[id] = x.letter; }));
+  const opt = xs.filter((x) => x.key[0] !== 'A').map((x) => {
+    const src = otSrc(x.key); const cur = new Set(x.ids.filter((id) => byId[id])); const kgOf = (a) => kgAt(a, x.L);
+    const kgs = [...cur].map((id) => kgOf(byId[id])).filter((v) => v > 0); const tgt = kgs.length ? kgs.reduce((s, v) => s + v, 0) / kgs.length : null;
+    const c = (src && src.crit) || {}; let lo = num(c.pmin), hi = num(c.pmax); if (lo === null && kgs.length) lo = Math.min(...kgs); if (hi === null && kgs.length) hi = Math.max(...kgs);
+    const lo2 = lo !== null ? lo * (1 - marg) : null, hi2 = hi !== null ? hi * (1 + marg) : null;
+    const sexes = c.sex === 'M' ? [1] : c.sex === 'F' ? [0] : [...new Set([...cur].map((id) => byId[id].m))];
+    const el = otElig(src, x); const cand = new Set();
+    DB.rows.forEach((a) => { if (cur.has(a.id)) { cand.add(a.id); return; } if (!el.has(a.id) || locked.has(a.id) || fixed[a.id] || sexes.indexOf(a.m) < 0) return; const w = kgOf(a); if (!w || (lo2 !== null && w < lo2) || (hi2 !== null && w > hi2)) return; cand.add(a.id); });
+    return { x, src, cur, need: cur.size, tgt, lo, hi, lo2, hi2, cand, kgOf, got: [] };
+  });
+  if (!opt.length) return { err: 'Só as alocações bloqueadas e os negócios da app podem ser redistribuídos. Escolha pelo menos uma.' };
+  const pens = {}; DB.rows.forEach((a) => { (pens[a.g || '?'] = pens[a.g || '?'] || []).push(a); });
+  const variant = (pw) => {
+    const asg = Object.assign({}, fixed); const grp = {}; Object.keys(fixed).forEach((id) => { const g = byId[id] && byId[id].g; if (g) (grp[g] = grp[g] || new Set()).add(fixed[id]); });
+    const need = opt.map((o) => o.need); const got = opt.map(() => []);
+    for (let guard = 0; guard < 5000; guard++) {
+      let best = null;
+      opt.forEach((o, i) => { if (need[i] <= 0) return; const L = o.x.letter;
+        Object.keys(pens).forEach((g) => { const free = pens[g].filter((a) => !asg[a.id]); if (!free.length) return; const av = free.filter((a) => o.cand.has(a.id)); if (!av.length) return;
+          const take = Math.min(av.length, need[i]); const t = grp[g]; const newPen = !t || !t.size; const newGrp = newPen || !t.has(L); const empties = take === free.length;
+          const cost = (newPen ? 100 : 0) + (newGrp ? 10 : 0) + (!empties ? (newPen ? 10 : 0) : -5); const eff = Math.max(0, cost) / Math.pow(take, pw);
+          if (!best || eff < best.eff - 1e-9 || (Math.abs(eff - best.eff) < 1e-9 && take > best.take)) best = { eff, take, i, g, av }; }); });
+      if (!best) break; const o = opt[best.i];
+      const pick = best.av.slice().sort((p, q) => { const d = (a) => (o.tgt ? Math.abs((o.kgOf(a) || o.tgt) - o.tgt) : 0) - (o.cur.has(a.id) ? 15 : 0); return d(p) - d(q); }).slice(0, best.take);
+      pick.forEach((a) => { asg[a.id] = o.x.letter; got[best.i].push(a.id); }); (grp[best.g] = grp[best.g] || new Set()).add(o.x.letter); need[best.i] -= pick.length;
+    }
+    const m = otMetrics(asg); return { asg, got, need, m };
+  };
+  let best = null; [1, 1.5, 2].forEach((pw) => { const v = variant(pw); const sc = v.need.reduce((s, n) => s + Math.max(0, n), 0) * 1e6 + v.m.pens * 1000 + v.m.seps; if (!best || sc < best.sc) best = Object.assign(v, { sc }); });
+  const curAsg = {}; xs.forEach((x) => x.ids.forEach((id) => { if (!curAsg[id]) curAsg[id] = x.letter; }));
+  const before = otMetrics(curAsg);
+  const rows = opt.map((o, i) => { const ids = best.got[i]; const ks = ids.map((id) => o.kgOf(byId[id])).filter((v) => v > 0); const av = ks.length ? ks.reduce((s, v) => s + v, 0) / ks.length : null;
+    const inn = ids.filter((id) => !o.cur.has(id)).length; const out = [...o.cur].filter((id) => ids.indexOf(id) < 0).length; const tol = ids.filter((id) => { const w = o.kgOf(byId[id]); return w && ((o.lo !== null && w < o.lo) || (o.hi !== null && w > o.hi)); }).length;
+    const pAnt = new Set([...o.cur].map((id) => byId[id].g)).size; const pNew = new Set(ids.map((id) => byId[id].g)).size;
+    return { o, ids, av, inn, out, tol, pAnt, pNew, short: Math.max(0, best.need[i]), avWarn: o.tgt && av ? Math.abs(av - o.tgt) / o.tgt > Math.max(0, num(OT.marg) || 0) / 100 : false }; });
+  const ov = {}; rows.forEach((r) => { ov[r.o.x.key] = r.ids; });
+  return { before, after: best.m, rows, ov, marg: num(OT.marg) || 0 };
+}
+function otRender(D) {
+  const box = $('otBox'); if (!box) return; if (!D.xs.length) { box.innerHTML = ''; return; }
+  const sig = FC.als.join('|') + '#' + OT.marg; if (OT.sig !== sig) { OT.res = null; OT.sig = sig; }
+  const undo = store.get('mdp-otim-undo', null);
+  let h = `<section class="card" style="width:100%;gap:10px"><div class="rowsb" style="flex-wrap:wrap;gap:10px"><div><h2 style="font-size:17px">Sugerir a melhor divisão</h2><p class="note" style="margin:2px 0 0">Redistribui os animais entre as alocações escolhidas para mexer em menos parques e fazer menos separações. Mantém o n.º de animais de cada alocação, o mercado, o sexo e as regras sanitárias; o peso pode sair do intervalo até à margem indicada. As alocações do ficheiro da Alexandra ficam como estão.</p></div>
+    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="f" style="min-width:110px"><label for="otMarg" style="font-size:12px">Margem no peso (%)</label><input id="otMarg" type="number" min="0" max="30" step="1" value="${esc(OT.marg)}"></div><button type="button" class="btn dark" id="otRun">Calcular sugestão</button>${undo ? '<button type="button" class="btn link" id="otUndo">Desfazer a última sugestão aplicada</button>' : ''}</div></div>`;
+  const R = OT.res;
+  if (R && R.err) h += `<p class="note">${esc(R.err)}</p>`;
+  else if (R) {
+    const dP = R.before.pens - R.after.pens, dS = R.before.seps - R.after.seps; const moved = R.rows.reduce((s, r) => s + r.inn, 0); const short = R.rows.reduce((s, r) => s + r.short, 0);
+    h += `<div style="display:flex;gap:10px;flex-wrap:wrap"><span class="chip ${dP > 0 ? 'c-ok' : ''}">Parques mexidos: ${nf(R.before.pens)} → <b>${nf(R.after.pens)}</b></span><span class="chip ${dS > 0 ? 'c-ok' : ''}">Separações: ${nf(R.before.seps)} → <b>${nf(R.after.seps)}</b></span><span class="chip">Animais trocados: ${nf(moved)}</span>${short ? `<span class="chip c-bad">Faltam ${nf(short)} animais elegíveis</span>` : ''}</div>
+      <p class="note" style="margin:0">Separação = cada grupo a mais que sai de um parque (um parque que vai inteiro para uma alocação conta 0; um parque com A, B e animais que ficam conta 2).</p>
+      <div class="tablewrap"><table style="min-width:0"><thead><tr><th>Alocação</th><th class="num">Animais</th><th class="num">Parques (atual → sugestão)</th><th class="num">Peso médio (atual → sugestão)</th><th class="num">Intervalo de peso</th><th class="num">Trocas (saem / entram)</th><th class="num">Fora do intervalo (na margem)</th></tr></thead><tbody>${R.rows.map((r) => `<tr><td><span class="chip" style="background:${r.o.x.color};color:#1F2A24">${r.o.x.letter}</span> ${esc(r.o.x.label)}</td><td class="num">${nf(r.ids.length)}${r.short ? ` <span style="color:#8A1F14">(faltam ${nf(r.short)})</span>` : ''}</td><td class="num">${nf(r.pAnt)} → <b>${nf(r.pNew)}</b></td><td class="num">${r.o.tgt ? nf(Math.round(r.o.tgt)) : '—'} → <b style="${r.avWarn ? 'color:#8A1F14' : ''}">${r.av ? nf(Math.round(r.av)) : '—'}</b> kg</td><td class="num">${r.o.lo !== null ? nf(Math.round(r.o.lo)) + '–' + nf(Math.round(r.o.hi)) : '—'} kg</td><td class="num">${nf(r.out)} / ${nf(r.inn)}</td><td class="num">${nf(r.tol)}</td></tr>`).join('')}</tbody></table></div>`;
+    const D2 = fcData(R.ov); D2.sel = D2.pens.map((s) => s.g);
+    h += `<h3 style="font-size:15px;margin:4px 0 0">Quadro com a sugestão</h3><div class="tablewrap">${fcMatrix(D2, false, true)}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn dark" id="otApply" ${dP <= 0 && dS <= 0 ? 'disabled' : ''}>Aplicar a sugestão às alocações</button><button type="button" class="btn link" id="otClear">Descartar</button></div>`;
+  }
+  box.innerHTML = h + '</section>';
+}
+$('campoMain').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'otRun') { b.disabled = true; b.textContent = 'A calcular…'; setTimeout(() => { try { OT.res = otRun(); } catch (er) { OT.res = { err: 'Não foi possível calcular: ' + (er && er.message ? er.message : er) }; } renderCampo(); }, 30); }
+  else if (b.id === 'otClear') { OT.res = null; renderCampo(); }
+  else if (b.id === 'otApply' && OT.res && OT.res.rows) {
+    const undo = {}; OT.res.rows.forEach((r) => { const s = r.o.src; if (!s) return; undo[r.o.x.key] = { ids: s.ids.slice(), kg: s.kg, nM: s.nM };
+      const byId = {}; DB.rows.forEach((a) => { byId[a.id] = a; }); s.ids = r.ids.slice(); s.nM = s.ids.filter((id) => byId[id] && byId[id].m).length; if (r.av) s.kg = Math.round(r.av); s.otim = { d: iso(TODAY), marg: OT.res.marg }; });
+    store.set('mdp-otim-undo', undo); store.set('mdp-reservas-v1', reservas); store.set('mdp-negocios-v1', deals); OT.res = null; FC.pens = null; fcSave(); render(); renderCampo();
+    if (typeof alertMsg === 'function') alertMsg('Sugestão aplicada. Pode desfazer no mesmo sítio.');
+  }
+  else if (b.id === 'otUndo') { const u = store.get('mdp-otim-undo', null); if (!u) return; Object.keys(u).forEach((k) => { const s = otSrc(k); if (s) { s.ids = u[k].ids; s.kg = u[k].kg; s.nM = u[k].nM; delete s.otim; } });
+    store.set('mdp-reservas-v1', reservas); store.set('mdp-negocios-v1', deals); store.set('mdp-otim-undo', null); OT.res = null; FC.pens = null; fcSave(); render(); renderCampo(); }
+});
+$('campoMain').addEventListener('change', (e) => { if (e.target.id === 'otMarg') { OT.marg = e.target.value; OT.res = null; renderCampo(); } });
+
+// ---------- reajustar uma alocação bloqueada (não vendida) ----------
+let RES_EDIT = null;
+const CRIT_KEYS = ['mk', 'date', 'sex', 'n', 'pavg', 'pmin', 'pmax', 'imin', 'imax', 'farms', 'breedsOff', 'pontOff', 'pensOff', 'allocOver', 'cand', 'vacFut', 'onlyProto', 'exclRes', 'marg', 'anaWin', 'scope'];
+function critSnap() { const o = {}; CRIT_KEYS.forEach((k) => { if (S[k] !== undefined) o[k] = JSON.parse(JSON.stringify(S[k])); }); return o; }
+function resEditStart(id) {
+  const r = reservas.find((x) => String(x.id) === String(id)); if (!r) return;
+  RES_EDIT = r.id; sel = new Set();
+  if (r.crit) Object.assign(S, JSON.parse(JSON.stringify(r.crit)));
+  else { const k = Object.keys(MK).find((x) => MK[x].label === r.mk); if (k) S.mk = k; const d = dayOfCell(r.date); if (d > 0) S.date = iso(d); S.n = String(r.nPed || r.ids.length); }
+  S.tab = 'sim'; $('dealName').value = r.name; render(); window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function renderResEdit() {
+  const bar = $('resEditBar'); if (!bar) return; const r = RES_EDIT && reservas.find((x) => x.id === RES_EDIT);
+  if (!r) { RES_EDIT = null; bar.hidden = true; bar.style.display = 'none'; return; }
+  const cur = sel.size ? selected() : lastOut; const now = new Set(cur.map((o) => o.a.id)); const old = new Set(r.ids);
+  const entra = [...now].filter((id) => !old.has(id)).length, sai = [...old].filter((id) => !now.has(id)).length;
+  bar.hidden = false; bar.style.display = 'flex';
+  const html = `<div><strong>A reajustar a alocação bloqueada «${esc(r.name)}»</strong><div class="note">Mude os critérios à esquerda (mercado, data, n.º de animais, pesos, parques…). Ao guardar, a alocação fica com ${sel.size ? 'os animais selecionados' : 'o lote atual'}: <strong>${nf(now.size)}</strong> animais (antes ${nf(old.size)} · entram ${nf(entra)} · saem ${nf(sai)}).</div></div><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn dark" id="resEditSave" ${now.size ? '' : 'disabled'}>Guardar alterações</button><button type="button" class="btn" id="resEditCancel">Cancelar</button></span>`;
+  if (bar.dataset.h !== html) { bar.innerHTML = html; bar.dataset.h = html; } // não substituir os botões se nada mudou (o clique perdia-se)
+}
+function resEditSave() {
+  const r = reservas.find((x) => x.id === RES_EDIT); if (!r) return; const cur = sel.size ? selected() : lastOut; if (!cur.length) return;
+  snap('Reajustada "' + r.name + '"');
+  const k = cur.filter((o) => o.kg).map((o) => o.kg); const nSp = cur.filter((o) => o.spare).length; const nm = $('dealName').value.trim();
+  Object.assign(r, { name: nm || r.name, mk: lastM.label, date: fmt(lastL), nPed: cur.length - nSp, ids: cur.map((o) => o.a.id), nM: cur.filter((o) => o.a.m).length, kg: k.length ? Math.round(k.reduce((x, y) => x + y, 0) / k.length) : 0, crit: critSnap(), alterado: Date.now() });
+  store.set('mdp-reservas-v1', reservas); RES_EDIT = null; sel = new Set(); $('dealName').value = ''; render();
+  if (typeof alertMsg === 'function') alertMsg('Alocação «' + r.name + '» reajustada: ' + nf(r.ids.length) + ' animais.');
+}
 function download(name, text) {
   const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
