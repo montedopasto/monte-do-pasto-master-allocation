@@ -319,6 +319,7 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
   <div style="width:100%"><h1 style="font-size:28px">Programação de cargas</h1><p class="note" style="font-size:14px;margin:6px 0 0">Camiões completos até ao peso máximo, com saída na data em que os animais atingem o peso de abate (peso previsto com o GMD de cada animal, ou do parque/raça). Cada camião leva animais de uma só alocação.</p>
   <div id="gGrpSeg" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px"></div></div>
   <section class="card" style="width:100%"><div style="display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end">
+    <div class="f"><label for="gStart">Iniciar cargas a partir de</label><input id="gStart" type="date" style="width:160px"></div>
     <div class="f"><label for="gCap">Carga máxima por camião (kg)</label><input id="gCap" type="number" step="500" style="width:120px"></div>
     <div class="f"><label>Machos · peso de abate (kg)</label><span style="display:flex;gap:6px;align-items:center"><input id="gMmin" type="number" style="width:80px" aria-label="Machos mínimo"> a <input id="gMmax" type="number" style="width:80px" aria-label="Machos máximo"></span></div>
     <div class="f"><label>Fêmeas · peso de abate (kg)</label><span style="display:flex;gap:6px;align-items:center"><input id="gFmin" type="number" style="width:80px" aria-label="Fêmeas mínimo"> a <input id="gFmax" type="number" style="width:80px" aria-label="Fêmeas máximo"></span></div>
@@ -705,10 +706,12 @@ function angusAllocs() {
 }
 const isFris = (a) => /fr[ií]si|holstein/i.test(a.alloc) || /fr[ií]si|holstein/i.test(a.breed);
 const W_OLD = 50;
+// data a partir da qual se programam as cargas (por defeito hoje)
+function gStart() { const d = GA.start ? Math.floor(Date.parse(GA.start) / DAY) : NaN; return isFinite(d) && d > TODAY ? d : TODAY; }
 function readyDay(a, min) {
-  if (!(a.w > 0 && a.wd > 0)) return null;
-  if (kgAt(a, TODAY) >= min) return TODAY;
-  const d = a.wd + daysToKg(a.m, a.w, min); return Math.max(TODAY, d);
+  if (!(a.w > 0 && a.wd > 0)) return null; const S0 = gStart();
+  if (kgAt(a, S0) >= min) return S0;
+  const d = a.wd + daysToKg(a.m, a.w, min); return Math.max(S0, d);
 }
 function planAngus() {
   const allocs = angusAllocs().filter((n) => gOff().indexOf(n) < 0); const set = new Set(allocs);
@@ -718,9 +721,11 @@ function planAngus() {
   const rng = (a) => (isFris(a) ? [num(GA.frMin) || 400, num(GA.frMax) || 450] : (a.m ? [num(GA.mMin) || 650, num(GA.mMax) || 700] : [num(GA.fMin) || 500, num(GA.fMax) || 550]));
   const avgCap = (k) => (k.indexOf('FR') === 0 ? (num(GA.frAvg) || 450) : Infinity);
   const items = [];
-  animals.forEach((a) => { const [mn, mx] = rng(a); const r = readyDay(a, mn); if (r === null) noW.push(a); else if (kgAt(a, TODAY) > mx) heavy.push(a); else if (r > TODAY + 365) far.push(a); else items.push({ a, r }); });
+  // todos os animais das alocações escolhidas entram nos camiões; os já acima do peso máximo saem logo nos primeiros (e ficam também no alerta)
+  const S0 = gStart();
+  animals.forEach((a) => { const [mn, mx] = rng(a); const r = readyDay(a, mn); if (r === null) { noW.push(a); return; } if (kgAt(a, S0) > mx) { heavy.push(a); items.push({ a, r: S0, h: true }); return; } if (r > S0 + 365) far.push(a); items.push({ a, r }); });
   const cap = num(GA.cap) || 21000;
-  const keyOf = (o) => (isFris(o.a) ? 'FR' : '') + (GA.mix ? '' : (o.a.m ? 'M' : 'F')) + (GA.byAlloc ? '|' + o.a.alloc : '');
+  const keyOf = (o) => (isFris(o.a) ? 'FR' : '') + (o.h ? '!' : '') + (GA.mix ? '' : (o.a.m ? 'M' : 'F')) + (GA.byAlloc ? '|' + o.a.alloc : '');
   const groups = {}; items.forEach((o) => { (groups[keyOf(o)] = groups[keyOf(o)] || []).push(o); });
   Object.keys(groups).forEach((k) => {
     const pool = groups[k].sort((x, y) => x.r - y.r || kgAt(y.a, y.r) - kgAt(x.a, x.r));
@@ -741,7 +746,7 @@ function planAngus() {
     const chunks = []; let cur = [];
     for (const o of pool) { const test = cur.concat([o]); const d = bestDate(test); if (cur.length && load(test, d) > cap) { chunks.push(cur); cur = [o]; } else cur = test; }
     if (cur.length) chunks.push(cur);
-    chunks.forEach((list, i) => { const d = bestDate(list); const tk = { key: k, date: d, list }; if (i === chunks.length - 1 && load(list, d) < cap * 0.9) { tk.rest = true; } trucks.push(tk); });
+    chunks.forEach((list, i) => { const urg = k.indexOf('!') >= 0; const d = urg ? S0 : bestDate(list); const tk = { key: k, date: d, list, urg }; if (!urg && i === chunks.length - 1 && load(list, d) < cap * 0.9) { tk.rest = true; } trucks.push(tk); });
   });
   trucks.forEach((tk) => { tk.kg = tk.list.reduce((s, x) => s + kgAt(x.a, tk.date), 0); tk.n = tk.list.length; tk.nM = tk.list.filter((x) => x.a.m).length; tk.over = tk.list.filter((x) => kgAt(x.a, tk.date) > rng(x.a)[1]).length; tk.under = tk.list.filter((x) => kgAt(x.a, tk.date) < rng(x.a)[0]).length; tk.oldW = tk.list.filter((x) => oldW(x.a) !== null && oldW(x.a) > W_OLD).length; tk.fris = tk.key.indexOf('FR') === 0; tk.noCert = tk.list.filter((x) => !x.a.cert).length; tk.fill = tk.kg / cap; });
   const rest = trucks.filter((tk) => tk.rest); trucks.splice(0, trucks.length, ...trucks.filter((tk) => !tk.rest));
@@ -781,6 +786,7 @@ function renderAngus() {
   $('gGrpSeg').innerHTML = Object.keys(G_GRPS).map((k) => `<button type="button" class="btn" data-ggrp="${k}" aria-pressed="${GA.grp === k}" style="${GA.grp === k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : ''}">${esc(G_GRPS[k].label)}</button>`).join('');
   $('gAllocLbl').textContent = GA.grp === 'esp' ? 'Alocações incluídas (secção Carcaças / Espanha do Quadro Alocações, sem as vendidas; as saídas já marcadas, observação e enfermaria começam desligadas)' : 'Alocações incluídas (secção Angus do Quadro Alocações)';
   [['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { if (document.activeElement !== $(id)) $(id).value = GA[k]; });
+  if (document.activeElement !== $('gStart')) $('gStart').value = iso(gStart());
   $('gMix').checked = !!GA.mix; $('gByAlloc').checked = !!GA.byAlloc; $('gExpSold').checked = GA.expSold !== false;
   const nSold = soldAnimals().length; $('gExpSold').parentElement.lastChild.textContent = 'Incluir na exportação o que já está vendido (' + nf(nSold) + ' animais)';
   const all = angusAllocs(); const ac = {}; DB.rows.forEach((a) => { const n = String(a.alloc).trim(); ac[n] = (ac[n] || 0) + 1; });
@@ -789,9 +795,9 @@ function renderAngus() {
   const H = P.heavy;
   $('gAlert').innerHTML = H.length ? `<div style="background:#FBE3E1;border:1px solid #E8A9A2;border-left:6px solid #B42318;border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:8px">
     <h2 style="font-size:18px;color:#8A1F14">Alerta urgente · ${nf(H.length)} animais já acima do peso máximo de abate</h2>
-    <span style="color:#5C1A12">Ficam fora da proposta de camiões: decidir a saída destes animais o mais depressa possível.</span>
-    <div class="tablewrap"><table style="background:#fff"><thead><tr><th>N.º SIA</th><th>Sexo</th><th>Alocação</th><th>Parque</th><th class="num">Peso previsto hoje</th><th class="num">Acima do máximo</th><th>Última pesagem</th></tr></thead><tbody>
-    ${H.slice(0, 60).map((a) => `<tr><td class="mono">PT${a.id}</td><td>${a.m ? 'M' : 'F'}${isFris(a) ? ' · frísio' : ''}</td><td>${esc(a.alloc)}</td><td class="mono">${esc(a.g)}</td><td class="num">${nf(kgAt(a, TODAY))} kg</td><td class="num"><strong>+${nf(kgAt(a, TODAY) - P.rng(a)[1])} kg</strong></td><td>${a.wd > 0 ? fmt(a.wd) : '—'}${oldW(a) !== null && oldW(a) > W_OLD ? ' <span class="chip c-am">há ' + oldW(a) + ' dias</span>' : ''}</td></tr>`).join('')}
+    <span style="color:#5C1A12">Já estão incluídos nos primeiros camiões da proposta (a partir de ${fmt(gStart())}), mas convém decidir a saída destes animais o mais depressa possível.</span>
+    <div class="tablewrap"><table style="background:#fff"><thead><tr><th>N.º SIA</th><th>Sexo</th><th>Alocação</th><th>Parque</th><th class="num">Peso previsto ${gStart() > TODAY ? 'a ' + fmt(gStart()) : 'hoje'}</th><th class="num">Acima do máximo</th><th>Última pesagem</th></tr></thead><tbody>
+    ${H.slice(0, 60).map((a) => `<tr><td class="mono">PT${a.id}</td><td>${a.m ? 'M' : 'F'}${isFris(a) ? ' · frísio' : ''}</td><td>${esc(a.alloc)}</td><td class="mono">${esc(a.g)}</td><td class="num">${nf(kgAt(a, gStart()))} kg</td><td class="num"><strong>+${nf(kgAt(a, gStart()) - P.rng(a)[1])} kg</strong></td><td>${a.wd > 0 ? fmt(a.wd) : '—'}${oldW(a) !== null && oldW(a) > W_OLD ? ' <span class="chip c-am">há ' + oldW(a) + ' dias</span>' : ''}</td></tr>`).join('')}
     </tbody></table></div>${H.length > 60 ? '<span class="note">Mostra 60 de ' + nf(H.length) + '; a exportação inclui todos.</span>' : ''}</div>` : '';
   const full = T.filter((t) => t.fill >= 0.9); const inT = T.reduce((s, t) => s + t.n, 0);
   $('gKpis').innerHTML = `<div class="kpi main"><span class="k">Camiões propostos · ${esc(G_GRPS[GA.grp].label)}</span><span class="v">${nf(T.length)}</span><span class="s">todos completos · ${nf(P.rest.reduce((s, r) => s + r.list.length, 0))} animais a aguardar para completar</span></div>
@@ -804,9 +810,9 @@ function renderAngus() {
     ${T.map((tk, i) => { const k = tk.list.map((x) => kgAt(x.a, tk.date)); return `<tr><td><strong>${i + 1}</strong></td><td class="mono">${fmt(tk.date)}</td><td>${(() => { const d = gDest(tk.list[0].a.alloc); return d === 'Sonae' ? '<span class="chip c-ok">Sonae</span>' : (d === 'Sonae (simulação)' ? '<span class="chip c-am">Sonae · simulação</span>' : '<span class="chip c-na">Por definir</span>'); })()}</td><td>${tk.nM === tk.n ? 'Machos' : (tk.nM === 0 ? 'Fêmeas' : nf(tk.nM) + ' M · ' + nf(tk.n - tk.nM) + ' F')}${tk.fris ? '<br><span class="note">Cruz. frísio</span>' : ''}</td><td class="num">${nf(tk.n)}</td>${GA.grp === 'angus' ? `<td class="num"><span class="chip ${tk.noCert === 0 ? 'c-ok' : (tk.n - tk.noCert === 0 ? 'c-bad' : 'c-am')}">${nf(tk.n - tk.noCert)} de ${nf(tk.n)}</span></td>` : ''}
       <td class="num"><span class="chip ${tk.fill >= 0.9 ? 'c-ok' : 'c-am'}">${nf(Math.round(tk.kg))} kg · ${Math.round(100 * tk.fill)}%</span></td><td class="num">${nf(Math.round(tk.kg / tk.n))} kg</td><td class="num">${nf(Math.min(...k))} – ${nf(Math.max(...k))}${tk.over ? ' <span class="chip c-am">' + nf(tk.over) + ' acima do máx.</span>' : ''}${tk.under ? ' <span class="chip c-am">' + nf(tk.under) + ' abaixo do mín.</span>' : ''}${tk.oldW ? '<br><span class="note">' + nf(tk.oldW) + ' sem pesagem há mais de ' + W_OLD + ' dias</span>' : ''}</td>
       <td style="font-size:12px">${esc(ex(tk))}</td><td style="font-size:12px">${esc(pens(tk))}</td></tr>`; }).join('')}</tbody></table></div>
-    <span class="note">Carga prevista = soma do peso vivo previsto de cada animal na data de saída. Só há camiões completos: os animais entram pela ordem em que chegam ao peso de abate até às ${nf(P.cap)} kg, e a data de saída é a que deixa menos kg fora do intervalo de abate (por isso alguns animais podem sair ligeiramente abaixo do mínimo ou acima do máximo, assinalados). Os cruzados de frísio vão em camiões próprios, com peso médio até ${nf(num(GA.frAvg) || 450)} kg. Os animais que já passaram o peso máximo não entram nos camiões: aparecem no alerta urgente acima. Os animais que não chegam para encher o último camião de cada alocação aparecem em baixo, em "A aguardar para completar camião".</span>` : '<div class="empty">Sem animais para propor nestas alocações.</div>';
+    <span class="note">Carga prevista = soma do peso vivo previsto de cada animal na data de saída. Só há camiões completos: os animais entram pela ordem em que chegam ao peso de abate até às ${nf(P.cap)} kg, e a data de saída é a que deixa menos kg fora do intervalo de abate (por isso alguns animais podem sair ligeiramente abaixo do mínimo ou acima do máximo, assinalados). Os cruzados de frísio vão em camiões próprios, com peso médio até ${nf(num(GA.frAvg) || 450)} kg. Todos os animais das alocações escolhidas entram na programação, a partir da data de início: os que já passaram o peso máximo vão nos primeiros camiões e aparecem também no alerta urgente acima. Os animais que não chegam para encher o último camião de cada alocação aparecem em baixo, em "A aguardar para completar camião".</span>` : '<div class="empty">Sem animais para propor nestas alocações.</div>';
   const restRow = (a, why) => `<tr><td class="mono">PT${a.id}</td><td>${a.m ? 'M' : 'F'}</td><td>${esc(a.alloc)}</td><td class="mono">${esc(a.g)}</td><td class="num">${a.w ? nf(a.w) + ' kg' : '—'}</td><td>${a.wd > 0 ? fmt(a.wd) : '—'}</td><td>${why}</td></tr>`;
-  const rest = P.noW.map((a) => restRow(a, 'Sem pesagem registada')).concat(P.far.map((a) => restRow(a, 'Só chega ao peso de abate daqui a mais de 1 ano')));
+  const rest = P.noW.map((a) => restRow(a, 'Sem pesagem registada'));
   const RS = P.rest; const restHtml = RS.length ? `<h3 style="font-size:15px;margin:4px 0">A aguardar para completar camião (${nf(RS.reduce((s, r) => s + r.list.length, 0))} animais)</h3><p class="note" style="margin:0">Não chegam para um camião completo desta alocação sem a misturar com outra. Ficam à espera de mais animais ou de serem juntos a outra carga.</p>
     <div class="tablewrap"><table><thead><tr><th>Alocação</th><th>Sexo</th><th class="num">Animais</th><th class="num">Carga prevista</th><th class="num">Falta para completar</th><th>Prontos a partir de</th></tr></thead><tbody>
     ${RS.map((r) => { const kg = r.list.reduce((s, x) => s + kgAt(x.a, r.date), 0); return `<tr><td>${esc(r.list[0].a.alloc)}${r.key.indexOf('FR') === 0 ? ' · frísio' : ''}</td><td>${r.list.every((x) => x.a.m) ? 'Machos' : (r.list.every((x) => !x.a.m) ? 'Fêmeas' : 'Mistos')}</td><td class="num">${nf(r.list.length)}</td><td class="num">${nf(Math.round(kg))} kg</td><td class="num">${nf(Math.round(P.cap - kg))} kg</td><td class="mono">${fmt(r.date)}</td></tr>`; }).join('')}</tbody></table></div>` : '';
@@ -2148,6 +2154,7 @@ function renderCompare() {
 }
 $('cmpRun').onclick = runCompare;
 [['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { $(id).addEventListener('change', (e) => { GA[k] = e.target.value; renderAngus(); }); });
+$('gStart').addEventListener('change', (e) => { GA.start = e.target.value; renderAngus(); });
 $('gMix').onchange = (e) => { GA.mix = e.target.checked; renderAngus(); };
 $('gByAlloc').onchange = (e) => { GA.byAlloc = e.target.checked; renderAngus(); };
 $('gGrpSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !b.dataset.ggrp) return; GA.grp = b.dataset.ggrp; renderAngus(); });
@@ -2160,9 +2167,7 @@ $('gExp').onclick = () => {
   const dw = (a) => (oldW(a) === null ? '' : oldW(a) + (oldW(a) > W_OLD ? ' (mais de ' + W_OLD + ' dias)' : ''));
   GPLAN.trucks.forEach((tk, i) => tk.list.forEach((x) => lines.push([i + 1, fmt(tk.date), gDest(x.a.alloc), 'PT' + x.a.id, x.a.m ? 'M' : 'F', x.a.breed, x.a.alloc, x.a.g, kgAt(x.a, tk.date), x.a.w, x.a.wd > 0 ? fmt(x.a.wd) : '', dw(x.a), String(Math.round(x.a.gr * 100) / 100).replace('.', ','), x.a.grSrc, Math.round(tk.kg)].concat(ct(x.a)).map(q).join(';'))));
   GPLAN.rest.forEach((r) => r.list.forEach((x) => lines.push(['A completar', fmt(r.date), gDest(x.a.alloc), 'PT' + x.a.id, x.a.m ? 'M' : 'F', x.a.breed, x.a.alloc, x.a.g, kgAt(x.a, r.date), x.a.w, x.a.wd > 0 ? fmt(x.a.wd) : '', dw(x.a), String(Math.round(x.a.gr * 100) / 100).replace('.', ','), x.a.grSrc, ''].concat(ct(x.a)).map(q).join(';'))));
-  GPLAN.heavy.forEach((a) => lines.push(['URGENTE', 'Acima do peso máximo', gDest(a.alloc), 'PT' + a.id, a.m ? 'M' : 'F', a.breed, a.alloc, a.g, kgAt(a, TODAY), a.w, a.wd > 0 ? fmt(a.wd) : '', dw(a), '', '', ''].concat(ct(a)).map(q).join(';')));
   GPLAN.noW.forEach((a) => lines.push(['', '', gDest(a.alloc), 'PT' + a.id, a.m ? 'M' : 'F', a.breed, a.alloc, a.g, '', '', '', '', '', '', 'Sem pesagem'].concat(ct(a)).map(q).join(';')));
-  GPLAN.far.forEach((a) => lines.push(['', '', gDest(a.alloc), 'PT' + a.id, a.m ? 'M' : 'F', a.breed, a.alloc, a.g, '', a.w, a.wd > 0 ? fmt(a.wd) : '', dw(a), '', '', 'Mais de 1 ano até ao peso'].concat(ct(a)).map(q).join(';')));
   if (withSold) {
     const S2 = soldAnimals().sort((x, y) => (x.date || 1e9) - (y.date || 1e9) || String(x.dest).localeCompare(String(y.dest)));
     S2.forEach((x) => { const L = x.date && x.date >= TODAY ? x.date : TODAY; lines.push(['Vendido', x.lbl || (x.date ? fmt(x.date) : 'Sem data'), x.dest, 'PT' + x.a.id, x.a.m ? 'M' : 'F', x.a.breed, x.a.alloc, x.a.g, kgAt(x.a, L) || '', x.a.w || '', x.a.wd > 0 ? fmt(x.a.wd) : '', dw(x.a), String(Math.round(x.a.gr * 100) / 100).replace('.', ','), x.a.grSrc, x.origem].concat(ct(x.a)).map(q).join(';')); });
