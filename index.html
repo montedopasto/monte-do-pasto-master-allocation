@@ -1576,6 +1576,62 @@ $('syncNowBtn').onclick = () => syncNow('manual');
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - SYNC.last > 20000) syncNow('voltar'); });
 setInterval(() => { if (!document.hidden) syncNow('periódico'); }, 60000);
 setTimeout(() => syncNow('abrir'), 2500);
+// ---------- Pedir alteração: pedidos da equipa guardados em _controlo/pedidos (pasta do SharePoint sincronizada) ----------
+const PED = { open: false, list: [], msg: '' };
+function pedTabName() { const b = document.querySelector('.tabs button[data-tab="' + (S.tab || 'home') + '"]'); return b ? b.textContent.trim() : (S.tab || ''); }
+async function pedDir(ask) {
+  let h = SYNC.h || (typeof IDB !== 'undefined' ? await IDB.get('ctl').catch(() => null) : null);
+  if (h && ask) { try { if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') h = null; } catch (e) { h = null; } }
+  else if (h) { try { if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted') return null; } catch (e) { return null; } }
+  if (!h && ask && window.showDirectoryPicker) { try { h = await window.showDirectoryPicker({ id: 'mdp-app', mode: 'readwrite' }); await IDB.set('ctl', h); SYNC.h = h; if (typeof CTL_H !== 'undefined') CTL_H = h; } catch (e) { return null; } }
+  if (!h) return null; const c = await ctlDir(h); if (!c) return null;
+  try { return await c.getDirectoryHandle('pedidos', { create: true }); } catch (e) { return null; }
+}
+async function pedWrite(d, p) { const fh = await d.getFileHandle(p.ficheiro, { create: true }); const w = await fh.createWritable(); await w.write(JSON.stringify(p, null, 1)); await w.close(); }
+async function pedFlush(d) { // pedidos guardados neste browser enquanto não havia acesso à pasta
+  const q = store.get('mdp-pedidos-pendentes', []); if (!q.length || !d) return 0; const rest = [];
+  for (const p of q) { try { await pedWrite(d, p); } catch (e) { rest.push(p); } }
+  store.set('mdp-pedidos-pendentes', rest); return q.length - rest.length;
+}
+async function pedLoad(ask) {
+  const d = await pedDir(ask); if (!d) { PED.list = null; return null; } await pedFlush(d); const out = [];
+  for await (const [n, x] of d.entries()) { if (x.kind !== 'file' || !/\.json$/i.test(n)) continue; try { out.push(JSON.parse(await (await x.getFile()).text())); } catch (e) {} }
+  PED.list = out.sort((a, b) => String(b.quando).localeCompare(String(a.quando))); return d;
+}
+function pedRender() {
+  let box = document.getElementById('pedBox');
+  if (!box) {
+    document.body.insertAdjacentHTML('beforeend', `<button type="button" id="pedBtn" style="position:fixed;right:18px;bottom:18px;z-index:60;background:#4A0E0E;color:#fff;border:0;border-radius:999px;padding:11px 18px;font:600 14px Inter,Segoe UI,Arial,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer">Pedir alteração</button><section id="pedBox" hidden role="dialog" aria-label="Pedir alteração à app" style="position:fixed;right:18px;bottom:70px;z-index:61;width:min(420px,calc(100vw - 36px));max-height:min(620px,calc(100vh - 100px));overflow:auto;background:#fff;border:1px solid #CFC8BC;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:16px;font:14px Inter,Segoe UI,Arial,sans-serif;color:#1F2A24"></section>`);
+    box = document.getElementById('pedBox');
+    document.getElementById('pedBtn').onclick = async () => { PED.open = !PED.open; PED.msg = ''; pedRender(); if (PED.open) { await pedLoad(false); pedRender(); } };
+    box.addEventListener('click', async (e) => { const b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'pedClose') { PED.open = false; pedRender(); }
+      else if (b.id === 'pedSend') { const ta = document.getElementById('pedTxt'); const txt = ta.value.trim(); if (!txt) { ta.focus(); return; }
+        const now = new Date(); const quem = syncWho(); const id = now.toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
+        const p = { id, ficheiro: id + '_' + String(quem).split('@')[0].replace(/[^\w.-]+/g, '_') + '.json', quando: now.toISOString(), por: quem, separador: pedTabName(), versao: ONLINE ? 'site' : 'pasta', texto: txt, estado: 'novo', resposta: '' };
+        b.disabled = true; b.textContent = 'A guardar…'; let d = null; try { d = await pedDir(true); } catch (er) {}
+        if (d) { try { await pedWrite(d, p); await pedFlush(d); PED.msg = 'Pedido guardado. Fica visível aqui com o estado e a resposta quando for tratado.'; } catch (er) { d = null; } }
+        if (!d) { const q = store.get('mdp-pedidos-pendentes', []); q.push(p); store.set('mdp-pedidos-pendentes', q); PED.msg = 'Sem acesso à pasta da app neste momento: o pedido ficou guardado neste computador e é enviado para a pasta logo que a partilha estiver ativa ("Ativar partilha" e escolher a pasta "App Alocação Animais").'; }
+        ta.value = ''; await pedLoad(false); pedRender(); }
+      else if (b.id === 'pedLink') { await pedLoad(true); pedRender(); } });
+  }
+  document.getElementById('pedBtn').setAttribute('aria-expanded', PED.open ? 'true' : 'false'); box.hidden = !PED.open; if (!PED.open) return;
+  const pend = store.get('mdp-pedidos-pendentes', []); const fmtD = (s) => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+  const est = (e) => e === 'feito' ? '<span class="chip c-ok">feito</span>' : e === 'em curso' ? '<span class="chip c-am">em curso</span>' : e === 'recusado' ? '<span class="chip c-bad">não feito</span>' : '<span class="chip">novo</span>';
+  const item = (p, loc) => `<li style="border-top:1px solid #E2DDD5;padding:8px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#5C6660"><span>${esc(fmtD(p.quando))} · ${esc(String(p.por).split('@')[0])} · ${esc(p.separador)}</span>${loc ? '<span class="chip c-am">por enviar</span>' : est(p.estado)}</div><div style="margin-top:3px;white-space:pre-wrap">${esc(p.texto)}</div>${p.resposta ? `<div style="margin-top:4px;background:#F4F1EC;border-radius:6px;padding:6px 8px;font-size:13px;white-space:pre-wrap"><b>Resposta:</b> ${esc(p.resposta)}</div>` : ''}</li>`;
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0;font-size:17px;color:#4A0E0E">Pedir alteração</h2><button type="button" id="pedClose" class="btn link" aria-label="Fechar">Fechar</button></div>
+    <p style="margin:6px 0 8px;font-size:13px;color:#5C6660">Descreva o que quer mudar na app (o quê, onde e porquê). O pedido fica guardado na pasta da app com o seu nome, a data e o separador onde está agora (<b>${esc(pedTabName())}</b>), para ser tratado depois.</p>
+    <label for="pedTxt" style="font-size:12px;font-weight:600">O seu pedido</label>
+    <textarea id="pedTxt" rows="4" style="width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border:1px solid #CFC8BC;border-radius:8px;font:inherit;resize:vertical" placeholder="Ex.: no quadro de separação, mostrar também o peso mínimo e máximo de cada parque."></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><button type="button" id="pedSend" class="btn dark">Enviar pedido</button>${PED.list === null ? '<button type="button" id="pedLink" class="btn link">Ligar à pasta da app para ver os pedidos</button>' : ''}</div>
+    ${PED.msg ? `<p role="status" style="margin:8px 0 0;font-size:13px;color:#2F5A1B">${esc(PED.msg)}</p>` : ''}
+    <h3 style="margin:14px 0 2px;font-size:14px">Pedidos${PED.list ? ' (' + PED.list.length + ')' : ''}</h3>
+    <ul style="list-style:none;margin:0;padding:0">${pend.map((p) => item(p, true)).join('')}${(PED.list || []).slice(0, 30).map((p) => item(p, false)).join('')}</ul>
+    ${!pend.length && !(PED.list || []).length ? '<p style="font-size:13px;color:#5C6660;margin:4px 0 0">' + (PED.list === null ? 'Sem acesso à pasta da app neste browser: os pedidos aparecem aqui depois de ligar a pasta.' : 'Ainda não há pedidos.') + '</p>' : ''}`;
+}
+pedRender();
+setTimeout(async () => { try { const d = await pedDir(false); if (d) await pedFlush(d); } catch (e) {} }, 4000);
+
 
 // ---------- Folhas de campo: várias separações ao mesmo tempo (A, B, C…), uma folha por parque + quadro resumo (PDF) + CSV Tru-Test ----------
 const FC = Object.assign({ als: [], pens: null, date: '', sep: ',', head: true, cols: ['tt_eid', 'tt_vid', 'tt_aloc', 'tt_parque'] }, store.get('mdp-campo-v3', {}));
