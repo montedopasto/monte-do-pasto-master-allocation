@@ -499,7 +499,7 @@ function anaInfoText() {
 
 let DB = null;
 const DEF = { marg: '3', mk: 'israel', date: iso(TODAY + 49), sex: 'all', pmin: '', pmax: '', pavg: '', imin: '', imax: '', farms: [], breedsOff: [], scope: 'all', cand: true, n: '', allocOver: {}, pensOff: [] };
-let S = Object.assign({}, DEF, store.get('mdp-criterios-v1', {}));
+let S = Object.assign({}, DEF, store.get('mdp-criterios-v1', {})); S.pensOff = []; // cada simulação começa com todos os parques marcados
 let sel = new Set();
 let deals = store.get('mdp-negocios-v1', []);
 let reservas = store.get('mdp-reservas-v1', []);
@@ -1904,7 +1904,7 @@ function resEditSave() {
   snap('Reajustada "' + r.name + '"');
   const k = cur.filter((o) => o.kg).map((o) => o.kg); const nSp = cur.filter((o) => o.spare).length; const nm = $('dealName').value.trim();
   Object.assign(r, { name: nm || r.name, mk: lastM.label, date: fmt(lastL), nPed: cur.length - nSp, ids: cur.map((o) => o.a.id), nM: cur.filter((o) => o.a.m).length, kg: k.length ? Math.round(k.reduce((x, y) => x + y, 0) / k.length) : 0, crit: critSnap(), alterado: Date.now() });
-  store.set('mdp-reservas-v1', reservas); RES_EDIT = null; sel = new Set(); $('dealName').value = ''; render();
+  store.set('mdp-reservas-v1', reservas); RES_EDIT = null; S.pensOff = []; sel = new Set(); $('dealName').value = ''; render();
   if (typeof alertMsg === 'function') alertMsg('Alocação «' + r.name + '» reajustada: ' + nf(r.ids.length) + ' animais.');
 }
 function download(name, text) {
@@ -1917,7 +1917,7 @@ const q = (v) => { const s = String(v == null ? '' : v); return /[";\n]/.test(s)
 // events
 document.addEventListener('click', (e) => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.mk) { S.mk = t.dataset.mk; render(); }
+  if (t.dataset.mk) { if (S.mk !== t.dataset.mk) S.pensOff = []; S.mk = t.dataset.mk; render(); }
   else if (t.dataset.sex) { S.sex = t.dataset.sex; render(); }
   else if (t.dataset.farm) { const f = t.dataset.farm; S.farms = S.farms.indexOf(f) >= 0 ? S.farms.filter((x) => x !== f) : S.farms.concat([f]); render(); }
   else if (t.dataset.breed) { const b = t.dataset.breed; S.breedsOff = S.breedsOff.indexOf(b) >= 0 ? S.breedsOff.filter((x) => x !== b) : S.breedsOff.concat([b]); render(); }
@@ -1932,7 +1932,7 @@ document.addEventListener('click', (e) => {
       reservas = reservas.filter((x) => x !== r); store.set('mdp-reservas-v1', reservas); alertMsg('Venda confirmada: ' + r.name + ' (' + nf(ids.length) + ' animais)' + (ids.length < r.ids.length ? ' · ' + nf(r.ids.length - ids.length) + ' já estavam vendidos noutro negócio e ficaram de fora' : '')); render(); } }
   else if (t.dataset.resedit) { resEditStart(t.dataset.resedit); }
   else if (t.dataset.resedit === undefined && t.id === 'resEditSave') { resEditSave(); }
-  else if (t.id === 'resEditCancel') { RES_EDIT = null; render(); }
+  else if (t.id === 'resEditCancel') { RES_EDIT = null; S.pensOff = []; render(); }
   else if (t.dataset.ressel) { const r = reservas.find((x) => String(x.id) === t.dataset.ressel); if (r) { sel = new Set(r.ids); const inList = lastOut.filter((o) => sel.has(o.a.id)).length; render(); alertMsg(nf(inList) + ' de ' + nf(r.ids.length) + ' animais de "' + r.name + '" estão na lista com os critérios atuais.'); } }
   else if (t.dataset.unlock) { const d0 = deals.find((d) => String(d.id) === t.dataset.unlock); if (d0) snap('Anulada a venda "' + d0.name + '"'); deals = deals.filter((d) => String(d.id) !== t.dataset.unlock); store.set('mdp-negocios-v1', deals); render(); }
 });
@@ -1959,7 +1959,7 @@ $('aClear').onclick = () => { DSAIDA = {}; store.set('mdp-datas-saida-v1', DSAID
 $('aExp').onclick = () => { const lines = ['Secção;Alocação;Vendido a;Machos;Fêmeas;Animais disponíveis;A colocar (−3%);Pontuação genética;Data de saída;Peso médio machos (kg);Peso médio fêmeas (kg);Peso médio (kg);Peso previsto porto −2% (kg);Peso mínimo (kg);Peso máximo (kg)']; ALOC_ROWS.forEach((r) => lines.push([r.sec, r.n, r.sold || '', r.M, r.F, r.M + r.F, r.col, r.pts, r.d ? fmt(r.d) : 'Hoje (' + fmt(TODAY) + ')', r.aM || '', r.aF || '', r.aA || '', r.porto, r.min || '', r.max || ''].map(q).join(';'))); download('Alocacoes_' + fmt(TODAY) + '.csv', lines.join('\r\n')); };
 $('pDate').addEventListener('change', (e) => { S.pdate = e.target.value; render(); });
 $('pSections').addEventListener('change', (e) => { const n = e.target.dataset.sale; if (n === undefined) return; VENDAS = Object.assign({}, VENDAS); VENDAS[n] = e.target.value.trim(); store.set('mdp-vendas-v1', VENDAS); renderPanel(); });
-$('pMk').addEventListener('change', (e) => { S.mk = e.target.value; render(); });
+$('pMk').addEventListener('change', (e) => { if (S.mk !== e.target.value) S.pensOff = []; S.mk = e.target.value; render(); });
 $('fMarg').addEventListener('change', (e) => { S.marg = e.target.value; render(); });
 $('fN').addEventListener('change', (e) => { S.n = e.target.value; render(); });
 $('allocDef').onclick = () => { S.allocOver = {}; render(); };
@@ -1979,7 +1979,7 @@ $('resSave').onclick = () => {
   const k = s.filter((o) => o.kg).map((o) => o.kg);
   snap('Bloqueada "' + name + '"');
   const nSp = s.filter((o) => o.spare).length; reservas.push({ id: Date.now(), name, mk: lastM.label, date: fmt(lastL), nPed: s.length - nSp, ids: s.map((o) => o.a.id), nM: s.filter((o) => o.a.m).length, kg: k.length ? Math.round(k.reduce((x, y) => x + y, 0) / k.length) : 0, crit: critSnap() });
-  store.set('mdp-reservas-v1', reservas); sel = new Set(); $('dealName').value = ''; render();
+  store.set('mdp-reservas-v1', reservas); S.pensOff = []; sel = new Set(); $('dealName').value = ''; render();
 };
 $('expRes').onclick = () => {
   if (!reservas.length) { alertMsg('Ainda não há alocações bloqueadas.'); return; }
