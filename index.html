@@ -320,6 +320,7 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
   <div id="gGrpSeg" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px"></div></div>
   <section class="card" style="width:100%"><div style="display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end">
     <div class="f"><label for="gStart">Iniciar cargas a partir de</label><input id="gStart" type="date" style="width:160px"></div>
+    <div class="f" id="gPerWeekF"><label for="gPerWeek">Camiões por semana (Angus)</label><input id="gPerWeek" type="number" min="0" step="1" style="width:110px" placeholder="todos no início"></div>
     <div class="f"><label for="gCap">Carga máxima por camião (kg)</label><input id="gCap" type="number" step="500" style="width:120px"></div>
     <div class="f"><label>Machos · peso de abate (kg)</label><span style="display:flex;gap:6px;align-items:center"><input id="gMmin" type="number" style="width:80px" aria-label="Machos mínimo"> a <input id="gMmax" type="number" style="width:80px" aria-label="Machos máximo"></span></div>
     <div class="f"><label>Fêmeas · peso de abate (kg)</label><span style="display:flex;gap:6px;align-items:center"><input id="gFmin" type="number" style="width:80px" aria-label="Fêmeas mínimo"> a <input id="gFmax" type="number" style="width:80px" aria-label="Fêmeas máximo"></span></div>
@@ -330,6 +331,7 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
   <div class="f"><div class="rowsb"><span class="lbl" id="gAllocLbl">Alocações incluídas</span></div><div class="chips" id="gAllocChips"></div></div></section>
   <section id="gAlert" style="width:100%"></section>
   <section class="kpis" id="gKpis" style="width:100%"></section>
+  <div id="gMonth" style="width:100%"></div>
   <section class="card" style="width:100%"><div class="rowsb"><h2 style="font-size:17px">Camiões propostos</h2><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-size:14px"><input id="gExpSold" type="checkbox" style="width:18px;height:18px;accent-color:#247305">Incluir na exportação o que já está vendido</label><button type="button" class="btn" id="gExp">Exportar proposta (Excel)</button></div></div><div id="gTrucks"></div></section>
   <section class="card" style="width:100%" id="gRestCard"><h2 style="font-size:17px">Animais fora da proposta</h2><div id="gRest"></div></section>
 </main>
@@ -752,6 +754,23 @@ function planAngus() {
   trucks.forEach((tk) => { tk.kg = tk.list.reduce((s, x) => s + kgAt(x.a, tk.date), 0); tk.n = tk.list.length; tk.nM = tk.list.filter((x) => x.a.m).length; tk.over = tk.list.filter((x) => kgAt(x.a, tk.date) > rng(x.a)[1]).length; tk.under = tk.list.filter((x) => kgAt(x.a, tk.date) < rng(x.a)[0]).length; tk.oldW = tk.list.filter((x) => oldW(x.a) !== null && oldW(x.a) > W_OLD).length; tk.fris = tk.key.indexOf('FR') === 0; tk.noCert = tk.list.filter((x) => !x.a.cert).length; tk.fill = tk.kg / cap; });
   const rest = trucks.filter((tk) => tk.rest); trucks.splice(0, trucks.length, ...trucks.filter((tk) => !tk.rest));
   trucks.sort((x, y) => x.date - y.date || (GA.grp === 'angus' ? (y.kg / y.n) - (x.kg / x.n) : y.kg - x.kg)); rest.sort((x, y) => x.date - y.date);
+  // Angus: distribuir os camiões (já ordenados, mais pesados primeiro) por semanas a partir da data de início
+  const pw = Math.floor(num(GA.perWeek) || 0);
+  if (GA.grp === 'angus' && pw > 0) {
+    // refazer os camiões semana a semana: em cada carga vai o grupo com os animais mais pesados, cheio até à carga máxima com o peso previsto nessa data
+    const pools = {}; trucks.concat(rest).forEach((tk) => { (pools[tk.key] = pools[tk.key] || []).push(...tk.list); });
+    const met = (tk) => { tk.kg = tk.list.reduce((s, x) => s + kgAt(x.a, tk.date), 0); tk.n = tk.list.length; tk.nM = tk.list.filter((x) => x.a.m).length; tk.over = 0; tk.under = 0; tk.oldW = tk.list.filter((x) => oldW(x.a) !== null && oldW(x.a) > W_OLD).length; tk.fris = tk.key.indexOf('FR') === 0; tk.noCert = tk.list.filter((x) => !x.a.cert).length; tk.fill = tk.kg / cap; return tk; };
+    const nt = []; let i = 0;
+    for (let guard = 0; guard < 2000; guard++) {
+      const d = S0 + Math.floor(i / pw) * 7; let best = null;
+      Object.keys(pools).forEach((k) => { const pl = pools[k].slice().sort((x, y) => kgAt(y.a, d) - kgAt(x.a, d)); if (!pl.length) return; const list = []; let kg = 0;
+        for (const o of pl) { const w = kgAt(o.a, d); if (list.length && kg + w > cap) break; list.push(o); kg += w; }
+        if (list.length === pl.length && kg < cap * 0.9) return; const av = kg / list.length; if (!best || av > best.av) best = { k, list, av }; });
+      if (!best) break; const ids = new Set(best.list.map((o) => o.a.id)); pools[best.k] = pools[best.k].filter((o) => !ids.has(o.a.id)); nt.push(met({ key: best.k, date: d, list: best.list })); i++;
+    }
+    const dl = S0 + Math.ceil(nt.length / pw) * 7; const nr = Object.keys(pools).filter((k) => pools[k].length).map((k) => met({ key: k, date: dl, list: pools[k], rest: true }));
+    trucks.splice(0, trucks.length, ...nt); rest.splice(0, rest.length, ...nr);
+  }
   heavy.sort((x, y) => (kgAt(y, TODAY) - rng(y)[1]) - (kgAt(x, TODAY) - rng(x)[1]));
   return { trucks, rest, noW, far, heavy, rng, cap, n: animals.length, allocs };
 }
@@ -782,18 +801,37 @@ function soldAnimals() {
   });
   return out;
 }
+// ---------- quadro resumo dos camiões por mês ----------
+function gMonthRender(P) {
+  const el = $('gMonth'); if (!el) return;
+  const T = P.trucks; if (!T.length && !P.rest.length) { el.innerHTML = ''; return; }
+  const MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const M = {}; T.forEach((tk) => { const d = new Date(tk.date * DAY); const k = d.getUTCFullYear() * 100 + d.getUTCMonth(); const m = M[k] || (M[k] = { k, lbl: MES[d.getUTCMonth()] + ' ' + d.getUTCFullYear(), cam: 0, n: 0, nM: 0, kg: 0, al: {} }); m.cam++; m.n += tk.n; m.nM += tk.nM; m.kg += tk.kg; tk.list.forEach((x) => { const a = String(x.a.alloc).trim(); m.al[a] = (m.al[a] || 0) + 1; }); });
+  const rows = Object.values(M).sort((a, b) => a.k - b.k);
+  const tot = rows.reduce((s, m) => { s.cam += m.cam; s.n += m.n; s.nM += m.nM; s.kg += m.kg; return s; }, { cam: 0, n: 0, nM: 0, kg: 0 });
+  const rN = P.rest.reduce((s, r) => s + r.n, 0); const rKg = P.rest.reduce((s, r) => s + r.list.reduce((t, x) => t + kgAt(x.a, r.date), 0), 0); const rM = P.rest.reduce((s, r) => s + r.list.filter((x) => x.a.m).length, 0);
+  const al = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([n, c]) => esc(n) + ' (' + nf(c) + ')').join(' · ');
+  const avg = (kg, n) => (n ? nf(Math.round(kg / n)) + ' kg' : '—');
+  el.innerHTML = `<section class="card" style="width:100%;gap:8px"><h2 style="font-size:17px">Resumo dos camiões por mês</h2>
+    <div class="tablewrap"><table style="min-width:0"><thead><tr><th>Mês</th><th class="num">Camiões</th><th class="num">Animais</th><th class="num">Machos / Fêmeas</th><th class="num">Peso médio</th><th class="num">Carga média por camião</th><th class="num">Carga total</th><th>Alocações</th></tr></thead><tbody>
+    ${rows.map((m) => `<tr><td><b>${esc(m.lbl)}</b></td><td class="num"><b>${nf(m.cam)}</b></td><td class="num">${nf(m.n)}</td><td class="num">${nf(m.nM)} / ${nf(m.n - m.nM)}</td><td class="num"><b>${avg(m.kg, m.n)}</b></td><td class="num">${nf(Math.round(m.kg / m.cam))} kg</td><td class="num">${nf(Math.round(m.kg))} kg</td><td style="font-size:12px">${al(m.al)}</td></tr>`).join('')}
+    ${rN ? `<tr style="color:#8A5A00"><td>A aguardar para completar camião</td><td class="num">—</td><td class="num">${nf(rN)}</td><td class="num">${nf(rM)} / ${nf(rN - rM)}</td><td class="num">${avg(rKg, rN)}</td><td class="num">—</td><td class="num">${nf(Math.round(rKg))} kg</td><td style="font-size:12px">${al(P.rest.reduce((o, r) => { r.list.forEach((x) => { const a = String(x.a.alloc).trim(); o[a] = (o[a] || 0) + 1; }); return o; }, {}))}</td></tr>` : ''}
+    </tbody><tfoot><tr><td><b>Total</b></td><td class="num"><b>${nf(tot.cam)}</b></td><td class="num"><b>${nf(tot.n + rN)}</b></td><td class="num">${nf(tot.nM + rM)} / ${nf(tot.n + rN - tot.nM - rM)}</td><td class="num"><b>${avg(tot.kg + rKg, tot.n + rN)}</b></td><td class="num">${tot.cam ? nf(Math.round(tot.kg / tot.cam)) + ' kg' : '—'}</td><td class="num"><b>${nf(Math.round(tot.kg + rKg))} kg</b></td><td></td></tr></tfoot></table></div>
+    <span class="note">Peso médio = peso vivo previsto de cada animal na data de saída do seu camião.${GA.grp === 'angus' && !(num(GA.perWeek) > 0) ? ' No Angus todos os camiões saem na data de início: indique "Camiões por semana" para os distribuir pelos meses.' : ''}</span></section>`;
+}
 function renderAngus() {
   store.set('mdp-cargas-v3', GA);
   $('gGrpSeg').innerHTML = Object.keys(G_GRPS).map((k) => `<button type="button" class="btn" data-ggrp="${k}" aria-pressed="${GA.grp === k}" style="${GA.grp === k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : ''}">${esc(G_GRPS[k].label)}</button>`).join('');
   $('gAllocLbl').textContent = GA.grp === 'esp' ? 'Alocações incluídas (secção Carcaças / Espanha do Quadro Alocações, sem as vendidas; as saídas já marcadas, observação e enfermaria começam desligadas)' : 'Alocações incluídas (secção Angus do Quadro Alocações) · Angus: sem limites de peso, os mais pesados saem primeiro';
   [['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { if (document.activeElement !== $(id)) $(id).value = GA[k]; });
   if (document.activeElement !== $('gStart')) $('gStart').value = iso(gStart());
+  if (document.activeElement !== $('gPerWeek')) $('gPerWeek').value = GA.perWeek || ''; $('gPerWeekF').hidden = GA.grp !== 'angus';
   ['gMmin', 'gMmax', 'gFmin', 'gFmax', 'gFrMin', 'gFrMax', 'gFrAvg'].forEach((id) => { $(id).disabled = GA.grp === 'angus'; $(id).title = GA.grp === 'angus' ? 'Angus: sem limites de peso' : ''; });
   $('gMix').checked = !!GA.mix; $('gByAlloc').checked = !!GA.byAlloc; $('gExpSold').checked = GA.expSold !== false;
   const nSold = soldAnimals().length; $('gExpSold').parentElement.lastChild.textContent = 'Incluir na exportação o que já está vendido (' + nf(nSold) + ' animais)';
   const all = angusAllocs(); const ac = {}; DB.rows.forEach((a) => { const n = String(a.alloc).trim(); ac[n] = (ac[n] || 0) + 1; });
   $('gAllocChips').innerHTML = all.map((n) => `<button type="button" data-galloc="${esc(n)}" aria-pressed="${gOff().indexOf(n) < 0}">${esc(n)} (${nf(ac[n] || 0)})</button>`).join('');
-  const P = GPLAN = planAngus(); const T = P.trucks;
+  const P = GPLAN = planAngus(); const T = P.trucks; gMonthRender(P);
   const H = P.heavy;
   $('gAlert').innerHTML = H.length ? `<div style="background:#FBE3E1;border:1px solid #E8A9A2;border-left:6px solid #B42318;border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:8px">
     <h2 style="font-size:18px;color:#8A1F14">Alerta urgente · ${nf(H.length)} animais já acima do peso máximo de abate</h2>
@@ -2157,6 +2195,7 @@ function renderCompare() {
 $('cmpRun').onclick = runCompare;
 [['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { $(id).addEventListener('change', (e) => { GA[k] = e.target.value; renderAngus(); }); });
 $('gStart').addEventListener('change', (e) => { GA.start = e.target.value; renderAngus(); });
+$('gPerWeek').addEventListener('change', (e) => { GA.perWeek = e.target.value; renderAngus(); });
 $('gMix').onchange = (e) => { GA.mix = e.target.checked; renderAngus(); };
 $('gByAlloc').onchange = (e) => { GA.byAlloc = e.target.checked; renderAngus(); };
 $('gGrpSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !b.dataset.ggrp) return; GA.grp = b.dataset.ggrp; renderAngus(); });
