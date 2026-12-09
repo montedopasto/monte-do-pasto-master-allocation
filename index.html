@@ -718,7 +718,8 @@ function planAngus() {
   const blk = new Set(); deals.forEach((d) => d.ids.forEach((id) => blk.add(id)));
   const animals = DB.rows.filter((a) => set.has(String(a.alloc).trim()) && !blk.has(a.id));
   const noW = [], far = [], heavy = [], trucks = [];
-  const rng = (a) => (isFris(a) ? [num(GA.frMin) || 400, num(GA.frMax) || 450] : (a.m ? [num(GA.mMin) || 650, num(GA.mMax) || 700] : [num(GA.fMin) || 500, num(GA.fMax) || 550]));
+  // Angus (abate): sem limites de peso — todos prontos na data de início, os mais pesados primeiro
+  const rng = (a) => GA.grp === 'angus' ? [0, Infinity] : (isFris(a) ? [num(GA.frMin) || 400, num(GA.frMax) || 450] : (a.m ? [num(GA.mMin) || 650, num(GA.mMax) || 700] : [num(GA.fMin) || 500, num(GA.fMax) || 550]));
   const avgCap = (k) => (k.indexOf('FR') === 0 ? (num(GA.frAvg) || 450) : Infinity);
   const items = [];
   // todos os animais das alocações escolhidas entram nos camiões; os já acima do peso máximo saem logo nos primeiros (e ficam também no alerta)
@@ -750,7 +751,7 @@ function planAngus() {
   });
   trucks.forEach((tk) => { tk.kg = tk.list.reduce((s, x) => s + kgAt(x.a, tk.date), 0); tk.n = tk.list.length; tk.nM = tk.list.filter((x) => x.a.m).length; tk.over = tk.list.filter((x) => kgAt(x.a, tk.date) > rng(x.a)[1]).length; tk.under = tk.list.filter((x) => kgAt(x.a, tk.date) < rng(x.a)[0]).length; tk.oldW = tk.list.filter((x) => oldW(x.a) !== null && oldW(x.a) > W_OLD).length; tk.fris = tk.key.indexOf('FR') === 0; tk.noCert = tk.list.filter((x) => !x.a.cert).length; tk.fill = tk.kg / cap; });
   const rest = trucks.filter((tk) => tk.rest); trucks.splice(0, trucks.length, ...trucks.filter((tk) => !tk.rest));
-  trucks.sort((x, y) => x.date - y.date || y.kg - x.kg); rest.sort((x, y) => x.date - y.date);
+  trucks.sort((x, y) => x.date - y.date || (GA.grp === 'angus' ? (y.kg / y.n) - (x.kg / x.n) : y.kg - x.kg)); rest.sort((x, y) => x.date - y.date);
   heavy.sort((x, y) => (kgAt(y, TODAY) - rng(y)[1]) - (kgAt(x, TODAY) - rng(x)[1]));
   return { trucks, rest, noW, far, heavy, rng, cap, n: animals.length, allocs };
 }
@@ -784,9 +785,10 @@ function soldAnimals() {
 function renderAngus() {
   store.set('mdp-cargas-v3', GA);
   $('gGrpSeg').innerHTML = Object.keys(G_GRPS).map((k) => `<button type="button" class="btn" data-ggrp="${k}" aria-pressed="${GA.grp === k}" style="${GA.grp === k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : ''}">${esc(G_GRPS[k].label)}</button>`).join('');
-  $('gAllocLbl').textContent = GA.grp === 'esp' ? 'Alocações incluídas (secção Carcaças / Espanha do Quadro Alocações, sem as vendidas; as saídas já marcadas, observação e enfermaria começam desligadas)' : 'Alocações incluídas (secção Angus do Quadro Alocações)';
+  $('gAllocLbl').textContent = GA.grp === 'esp' ? 'Alocações incluídas (secção Carcaças / Espanha do Quadro Alocações, sem as vendidas; as saídas já marcadas, observação e enfermaria começam desligadas)' : 'Alocações incluídas (secção Angus do Quadro Alocações) · Angus: sem limites de peso, os mais pesados saem primeiro';
   [['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { if (document.activeElement !== $(id)) $(id).value = GA[k]; });
   if (document.activeElement !== $('gStart')) $('gStart').value = iso(gStart());
+  ['gMmin', 'gMmax', 'gFmin', 'gFmax', 'gFrMin', 'gFrMax', 'gFrAvg'].forEach((id) => { $(id).disabled = GA.grp === 'angus'; $(id).title = GA.grp === 'angus' ? 'Angus: sem limites de peso' : ''; });
   $('gMix').checked = !!GA.mix; $('gByAlloc').checked = !!GA.byAlloc; $('gExpSold').checked = GA.expSold !== false;
   const nSold = soldAnimals().length; $('gExpSold').parentElement.lastChild.textContent = 'Incluir na exportação o que já está vendido (' + nf(nSold) + ' animais)';
   const all = angusAllocs(); const ac = {}; DB.rows.forEach((a) => { const n = String(a.alloc).trim(); ac[n] = (ac[n] || 0) + 1; });
