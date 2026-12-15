@@ -1029,7 +1029,28 @@ function renderPanel() {
   const cl = new Set(['Montalva', 'Carsiva', 'Pingo Doce']); Object.values(VENDAS).forEach((v) => { if (v) cl.add(v); });
   $('clientList').innerHTML = Array.from(cl).map((c) => `<option value="${esc(c)}">`).join('');
 }
+// ---------- efetivo atual segundo o e-Exploração (API): saídas, entradas novas, parque e última pesagem ----------
+// Usa ORIGENS.ef (gerado pelo script diário da API). Só se aplica quando é mais recente do que o ficheiro de alocação carregado.
+function efApply() {
+  const E = window.ORIGENS && window.ORIGENS.ef; if (!DB || !DB.rows || !E || !E.a) return;
+  if (DB._efKey === E.g) return; DB._efKey = E.g;
+  const tE = Date.parse(E.g); if (!(tE > (DB.mtime || 0))) { DB.efInfo = null; return; }
+  const farms = new Set(DB.rows.map((a) => a.farm)); const has = new Set(); let rem = 0, add = 0, pen = 0, wt = 0;
+  const day = (s) => { const d = dayOfCell(s); return d > 0 ? d : -1; };
+  const keep = [];
+  DB.rows.forEach((a) => { const x = E.a[a.id];
+    if (!x) { rem++; return; } has.add(a.id);
+    if (x[2] && x[2] !== a.g) { a.g = x[2]; pen++; }
+    const wd = day(x[5]); if (x[4] > 0 && wd > 0 && wd > (a.wd || 0)) { a.w = x[4]; a.wd = wd; wt++; }
+    keep.push(a); });
+  Object.keys(E.a).forEach((id) => { if (has.has(id)) return; const x = E.a[id]; if (!farms.has(x[3])) return;
+    keep.push({ id, m: x[0] ? 1 : 0, b: day(x[1]), w: x[4] > 0 ? x[4] : 0, wd: day(x[5]), q: -1, ex: 0, fco: -1, dhe: -1, alloc: '(sem alocação)', farm: x[3], breed: x[6] || '?', g: x[2] || 'SEM PARQUE', gmd: null, dofs: null, cert: false, nome: '', pont: 0, novoApi: true }); add++; });
+  DB.rows = keep; gmdFill(DB.rows);
+  DB.efInfo = { g: E.g, rem, add, pen, wt };
+  const el = $('srcInfo'); if (el) el.textContent = el.textContent.replace(/ · efetivo e-Exploração[^·]*(·[^·]*){0,3}$/, '') + ` · efetivo e-Exploração ${new Date(tE).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${nf(DB.rows.length)} animais (−${nf(rem)} saídas · +${nf(add)} entradas · ${nf(pen)} mudanças de parque · ${nf(wt)} pesagens novas)`;
+}
 function render() {
+  try { efApply(); } catch (e) { console.warn('efApply', e); }
   store.set('mdp-criterios-v1', S);
   const tab = S.tab || 'home';
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
