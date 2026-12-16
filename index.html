@@ -875,7 +875,7 @@ function renderAloc() {
   const dm = dealMap(); DB.rows.forEach((a) => { const n = effAlloc(a, dm); (G[n] = G[n] || []).push(a); });
   const avg = (k) => (k.length ? Math.round(k.reduce((x, y) => x + y, 0) / k.length) : null);
   ALOC_ROWS = [];
-  const WJ = 'WJ9AD'; const WJ_SECS = ['Mercado Nacional – Carne', 'Mercado – Carcaças / Espanha'];
+  const WJ = 'WJ9AD'; const WJ_SECS = ['Angus', 'Mercado Nacional – Carne', 'Mercado – Carcaças / Espanha'];
   const head = (porto, wj) => `<thead><tr><th>Alocação</th><th class="num ac-m">Machos</th><th class="num ac-f">Fêmeas</th><th class="num ac-tot">Animais disponíveis</th>${wj ? '<th class="num" style="background:#EEF4FA">Já na ' + WJ + '<br><span style="font-weight:400;text-transform:none">(Trolho Mn)</span></th>' : ''}<th class="num ac-col" style="background:#F6EEEC">A colocar<br><span style="font-weight:400;text-transform:none">(disponíveis −${PREP}%)</span></th><th class="ac-pont">Pontuação genética</th><th class="ac-data">Data de saída</th><th class="num ac-pm">Peso médio M</th><th class="num ac-pf">Peso médio F</th><th class="num ac-pmed">Peso médio</th>${porto ? '<th class="num ac-porto" style="background:#F1F7EC">Peso previsto porto<br><span style="font-weight:400;text-transform:none">(−2% desconto barriga)</span></th>' : ''}<th class="num ac-mm">Mín. – máx.</th></tr></thead>`;
   const row = (o) => {
     const { label, arr, d, typed, key, porto, extra } = o; const L = d || TODAY;
