@@ -1034,7 +1034,7 @@ function renderPanel() {
 function efApply() {
   const E = window.ORIGENS && window.ORIGENS.ef; if (!DB || !DB.rows || !E || !E.a) return;
   if (DB._efKey === E.g) return; DB._efKey = E.g;
-  const tE = Date.parse(E.g); if (!(tE > (DB.mtime || 0))) { DB.efInfo = null; return; }
+  const tE = Date.parse(E.g); if (!(tE > 0)) { DB.efInfo = null; return; } // aplica sempre: o e-Exploração é a fonte oficial do efetivo, mesmo que o Excel tenha sido gravado depois
   const farms = new Set(DB.rows.map((a) => a.farm)); const has = new Set(); let rem = 0, add = 0, pen = 0, wt = 0;
   const day = (s) => { const d = dayOfCell(s); return d > 0 ? d : -1; };
   const keep = [];
