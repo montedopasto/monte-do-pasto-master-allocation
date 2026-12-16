@@ -398,7 +398,7 @@ const EXPORT_ALLOC = /israel|marrocos|arg[eé]lia|saida|sa[ií]da|sogenave/i;
 const DEFAULT_BLOCK = /israel|marrocos|arg[eé]lia|sa[ií]da|sogenave|angus|nacional|espanha|entradas s\/ ?dhe|enfermaria|observa/i;
 const NAT_ALLOC = /nacional|espanha/i;
 function greenMode() { return !!(MK[S.mk].exp && DB && DB.green && DB.green.size); }
-function inGreen(name) { const s = String(name).trim(); return DB.green.has(s) && !/^entradas/i.test(s); }
+function inGreen(name) { const s = String(name).trim(); return DB.green.has(s) && (s === ENT_ALLOC || !/^entradas/i.test(s)); }
 function isSoldAlloc(name) { return typeof saleOf === 'function' && !!saleOf(name) && String(name).trim() !== String(typeof CMP_NAME === 'undefined' ? '' : CMP_NAME).trim(); }
 function allocAllowed(name) {
   const o = S.allocOver || {}; const has = Object.prototype.hasOwnProperty.call(o, name);
@@ -1027,6 +1027,7 @@ function renderDocs() {
     <details><summary style="cursor:pointer;font-weight:600">Pressupostos de cálculo</summary>
     <ul style="margin:6px 0 0 18px;line-height:1.55">
       <li>O efetivo do e-Exploração prevalece sobre o Excel: saem os animais que já não estão presentes, entram os novos (sem alocação), e o parque e a última pesagem vêm da API.</li>
+      <li>Animais sem alocação com entrada no grupo nos últimos ${ENT_DIAS} dias (data de entrada do e-Exploração) passam para a alocação “${ENT_ALLOC}”, na zona verde (Exportação)${DB.entN ? ': ' + nf(DB.entN) + ' animais' : ''}.</li>
       <li>Quarentena: conta desde a data no campo Nome (“Quarentena AAAA-MM-DD”); mínimo de 35 dias à data de saída (regra interna). Sem quarentena só entra como candidato se ainda houver tempo.</li>
       <li>Língua azul e DHE: os dias contam desde a primovacinação.</li>
       <li>Excluídos da exportação: risco, coabitantes, observação, enfermaria e alocados a Mercado Nacional / Espanha.</li>
@@ -1096,6 +1097,21 @@ function renderPanel() {
 }
 // ---------- efetivo atual segundo o e-Exploração (API): saídas, entradas novas, parque e última pesagem ----------
 // Usa ORIGENS.ef (gerado pelo script diário da API). Só se aplica quando é mais recente do que o ficheiro de alocação carregado.
+// regra: animais sem alocação com entrada (vinda de fora do grupo) nos últimos 45 dias ficam na zona verde com a alocação "Entradas"
+const ENT_ALLOC = 'Entradas', ENT_DIAS = 45;
+function entApply() {
+  if (!DB || !DB.rows) return; const O = typeof origSrc === 'function' ? origSrc() : null; let n = 0;
+  DB.rows.forEach((a) => {
+    if (a.entAuto) { n++; return; }
+    if (String(a.alloc).trim() !== '(sem alocação)') return;
+    const v = O ? origVal(O, a.id, 3) : null; const d = v ? dayOfCell(v) : -1;
+    if ((d > 0 && d >= TODAY - ENT_DIAS) || (!(d > 0) && a.novoApi)) { a.alloc = ENT_ALLOC; a.entAuto = true; a.entD = d > 0 ? d : null; n++; }
+  });
+  DB.entN = n; if (!n) return;
+  if (DB.green) DB.green.add(ENT_ALLOC);
+  const q = DB.qsec || (DB.qsec = []);
+  if (!q.some(([x]) => x === ENT_ALLOC)) { let i = q.findIndex(([, sc]) => sc !== 'Exportação'); if (i < 0) i = q.length; q.splice(i, 0, [ENT_ALLOC, 'Exportação']); }
+}
 function efApply() {
   const E = window.ORIGENS && window.ORIGENS.ef; if (!DB || !DB.rows || !E || !E.a) return;
   if (DB._efKey === E.g) return; DB._efKey = E.g;
@@ -1116,6 +1132,7 @@ function efApply() {
 }
 function render() {
   try { efApply(); } catch (e) { console.warn('efApply', e); }
+  try { entApply(); } catch (e) { console.warn('entApply', e); }
   store.set('mdp-criterios-v1', S);
   const tab = S.tab || 'home';
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
@@ -1144,7 +1161,7 @@ function render() {
   if (document.activeElement !== $('fN')) $('fN').value = S.n || '';
   $('fMarg').value = S.marg == null ? '3' : String(S.marg);
   const ac = {}; const dmA = dealMap(); DB.rows.forEach((a) => { const n = effAlloc(a, dmA); ac[n] = (ac[n] || 0) + 1; });
-  $('allocNote').textContent = greenMode() ? 'Exportação: só entram animais das alocações da zona verde do Quadro Alocações (até "Total Exportação"), exceto Entradas, que não cumprem os prazos. As restantes ficam excluídas automaticamente.' : 'Por defeito não usa animais de outras saídas, Angus, Mercado Nacional/Espanha nem Entradas s/ DHE.';
+  $('allocNote').textContent = greenMode() ? 'Exportação: só entram animais das alocações da zona verde do Quadro Alocações (até "Total Exportação"), exceto as Entradas do Excel (ex.: Entradas s/ DHE), que não cumprem os prazos. Os animais sem alocação entrados nos últimos 45 dias ficam em "Entradas" e são avaliados pelas regras do mercado. As restantes ficam excluídas automaticamente.' : 'Por defeito não usa animais de outras saídas, Angus, Mercado Nacional/Espanha nem Entradas s/ DHE.';
   $('allocChips').innerHTML = Object.keys(ac).filter((n) => !greenMode() || inGreen(n) || (n.endsWith(DEAL_TAG) && dealSec(n) === 'Exportação')).sort((x, y) => (allocAllowed(y) - allocAllowed(x)) || x.localeCompare(y, 'pt')).map((n) => `<button type="button" data-alloc="${esc(n)}" aria-pressed="${allocAllowed(n)}">${esc(n)} (${nf(ac[n])})</button>`).join('');
 
   const R = compute(); const { L, out, reasons, pop, qLimit, pavg, balNote } = R;
