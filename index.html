@@ -321,7 +321,7 @@ if (location.protocol !== 'file:') document.documentElement.classList.add('mdp-l
   <div id="gGrpSeg" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px"></div></div>
   <section class="card" style="width:100%"><div style="display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end">
     <div class="f"><label for="gStart">Iniciar cargas a partir de</label><input id="gStart" type="date" style="width:160px"></div>
-    <div class="f" id="gPerWeekF"><label for="gPerWeek">Camiões por semana (Angus)</label><input id="gPerWeek" type="number" min="0" step="1" style="width:110px" placeholder="todos no início"></div>
+    <div class="f" id="gPerWeekF"><label for="gPerWeek">Camiões por semana (Angus)</label><input id="gPerWeek" type="number" min="0" step="1" style="width:110px" placeholder="2 (por defeito)"></div>
     <div class="f"><label for="gCap">Carga máxima por camião (kg)</label><input id="gCap" type="number" step="500" style="width:120px"></div>
     <div class="f"><label>Machos · peso de abate (kg)</label><span style="display:flex;gap:6px;align-items:center"><input id="gMmin" type="number" style="width:80px" aria-label="Machos mínimo"> a <input id="gMmax" type="number" style="width:80px" aria-label="Machos máximo"></span></div>
     <div class="f"><label>Fêmeas · peso de abate (kg)</label><span style="display:flex;gap:6px;align-items:center"><input id="gFmin" type="number" style="width:80px" aria-label="Fêmeas mínimo"> a <input id="gFmax" type="number" style="width:80px" aria-label="Fêmeas máximo"></span></div>
@@ -717,6 +717,8 @@ function readyDay(a, min) {
   if (kgAt(a, S0) >= min) return S0;
   const d = a.wd + daysToKg(a.m, a.w, min); return Math.max(S0, d);
 }
+function gWorkAdd(d, n) { let x = d; while (n > 0) { x++; const w = new Date(x * DAY).getUTCDay(); if (w !== 0 && w !== 6) n--; } return x; } // n dias úteis depois de d (sem fins de semana)
+const G_PW_DEF = 2; // camiões por semana no Angus quando o campo está vazio
 function planAngus() {
   const allocs = angusAllocs().filter((n) => gOff().indexOf(n) < 0); const set = new Set(allocs);
   const blk = new Set(); deals.forEach((d) => d.ids.forEach((id) => blk.add(id)));
@@ -757,14 +759,14 @@ function planAngus() {
   const rest = trucks.filter((tk) => tk.rest); trucks.splice(0, trucks.length, ...trucks.filter((tk) => !tk.rest));
   trucks.sort((x, y) => x.date - y.date || (GA.grp === 'angus' ? (y.kg / y.n) - (x.kg / x.n) : y.kg - x.kg)); rest.sort((x, y) => x.date - y.date);
   // Angus: distribuir os camiões (já ordenados, mais pesados primeiro) por semanas a partir da data de início
-  const pw = Math.floor(num(GA.perWeek) || 0);
+  const pw = Math.floor(num(GA.perWeek) || (GA.grp === 'angus' ? G_PW_DEF : 0));
   if (GA.grp === 'angus' && pw > 0) {
     // refazer os camiões semana a semana: em cada carga vai o grupo com os animais mais pesados, cheio até à carga máxima com o peso previsto nessa data
     const pools = {}; trucks.concat(rest).forEach((tk) => { (pools[tk.key] = pools[tk.key] || []).push(...tk.list); });
     const met = (tk) => { tk.kg = tk.list.reduce((s, x) => s + kgAt(x.a, tk.date), 0); tk.n = tk.list.length; tk.nM = tk.list.filter((x) => x.a.m).length; tk.over = 0; tk.under = 0; tk.oldW = tk.list.filter((x) => oldW(x.a) !== null && oldW(x.a) > W_OLD).length; tk.fris = tk.key.indexOf('FR') === 0; tk.noCert = tk.list.filter((x) => !x.a.cert).length; tk.fill = tk.kg / cap; return tk; };
     const nt = []; let i = 0;
     for (let guard = 0; guard < 2000; guard++) {
-      const d = S0 + Math.floor(i / pw) * 7; let best = null;
+      const d = gWorkAdd(S0, Math.floor((i % pw) * 5 / pw)) + Math.floor(i / pw) * 7; let best = null; // camiões da mesma semana em dias diferentes (seg. a sex.)
       Object.keys(pools).forEach((k) => { const pl = pools[k].slice().sort((x, y) => kgAt(y.a, d) - kgAt(x.a, d)); if (!pl.length) return; const list = []; let kg = 0;
         for (const o of pl) { const w = kgAt(o.a, d); if (list.length && kg + w > cap) break; list.push(o); kg += w; }
         if (list.length === pl.length && kg < cap * 0.9) return; const av = kg / list.length; if (!best || av > best.av) best = { k, list, av }; });
@@ -819,7 +821,7 @@ function gMonthRender(P) {
     ${rows.map((m) => `<tr><td><b>${esc(m.lbl)}</b></td><td class="num"><b>${nf(m.cam)}</b></td><td class="num">${nf(m.n)}</td><td class="num">${nf(m.nM)} / ${nf(m.n - m.nM)}</td><td class="num"><b>${avg(m.kg, m.n)}</b></td><td class="num">${nf(Math.round(m.kg / m.cam))} kg</td><td class="num">${nf(Math.round(m.kg))} kg</td><td style="font-size:12px">${al(m.al)}</td></tr>`).join('')}
     ${rN ? `<tr style="color:#8A5A00"><td>A aguardar para completar camião</td><td class="num">—</td><td class="num">${nf(rN)}</td><td class="num">${nf(rM)} / ${nf(rN - rM)}</td><td class="num">${avg(rKg, rN)}</td><td class="num">—</td><td class="num">${nf(Math.round(rKg))} kg</td><td style="font-size:12px">${al(P.rest.reduce((o, r) => { r.list.forEach((x) => { const a = String(x.a.alloc).trim(); o[a] = (o[a] || 0) + 1; }); return o; }, {}))}</td></tr>` : ''}
     </tbody><tfoot><tr><td><b>Total</b></td><td class="num"><b>${nf(tot.cam)}</b></td><td class="num"><b>${nf(tot.n + rN)}</b></td><td class="num">${nf(tot.nM + rM)} / ${nf(tot.n + rN - tot.nM - rM)}</td><td class="num"><b>${avg(tot.kg + rKg, tot.n + rN)}</b></td><td class="num">${tot.cam ? nf(Math.round(tot.kg / tot.cam)) + ' kg' : '—'}</td><td class="num"><b>${nf(Math.round(tot.kg + rKg))} kg</b></td><td></td></tr></tfoot></table></div>
-    <span class="note">Peso médio = peso vivo previsto de cada animal na data de saída do seu camião.${GA.grp === 'angus' && !(num(GA.perWeek) > 0) ? ' No Angus todos os camiões saem na data de início: indique "Camiões por semana" para os distribuir pelos meses.' : ''}</span></section>`;
+    <span class="note">Peso médio = peso vivo previsto de cada animal na data de saída do seu camião.${GA.grp === 'angus' ? ' No Angus os camiões distribuem-se por ' + (num(GA.perWeek) > 0 ? Math.floor(num(GA.perWeek)) : G_PW_DEF + ' (por defeito)') + ' por semana a partir da data de início, em dias diferentes.' : ''}</span></section>`;
 }
 function renderAngus() {
   store.set('mdp-cargas-v3', GA);
