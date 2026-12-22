@@ -708,6 +708,9 @@ function angusAllocs() {
   if (GA.grp === 'esp') list = list.filter((n) => !saleOf(n));
   return list;
 }
+// Angus: peso de abate mínimo próprio (sem máximo); campos do ecrã ligados a chaves 'a_…' quando o grupo é Angus
+const gK = (k) => (GA.grp === 'angus' && /Min$/.test(k) ? 'a_' + k : k);
+const gV = (k) => { const v = GA[gK(k)]; return v === undefined || v === '' ? GA[k] : v; };
 const isFris = (a) => /fr[ií]si|holstein/i.test(a.alloc) || /fr[ií]si|holstein/i.test(a.breed);
 const W_OLD = 50;
 // data a partir da qual se programam as cargas (por defeito hoje)
@@ -724,8 +727,8 @@ function planAngus() {
   const blk = new Set(); deals.forEach((d) => d.ids.forEach((id) => blk.add(id)));
   const animals = DB.rows.filter((a) => set.has(String(a.alloc).trim()) && !blk.has(a.id));
   const noW = [], far = [], heavy = [], trucks = [];
-  // Angus (abate): sem limites de peso — todos prontos na data de início, os mais pesados primeiro
-  const rng = (a) => GA.grp === 'angus' ? [0, Infinity] : (isFris(a) ? [num(GA.frMin) || 400, num(GA.frMax) || 450] : (a.m ? [num(GA.mMin) || 650, num(GA.mMax) || 700] : [num(GA.fMin) || 500, num(GA.fMax) || 550]));
+  // Angus (abate): só sai quem já tem o peso de abate pedido (mínimo); sem máximo; os mais pesados primeiro
+  const rng = (a) => GA.grp === 'angus' ? [num(isFris(a) ? gV('frMin') : a.m ? gV('mMin') : gV('fMin')) || 0, Infinity] : (isFris(a) ? [num(GA.frMin) || 400, num(GA.frMax) || 450] : (a.m ? [num(GA.mMin) || 650, num(GA.mMax) || 700] : [num(GA.fMin) || 500, num(GA.fMax) || 550]));
   const avgCap = (k) => (k.indexOf('FR') === 0 ? (num(GA.frAvg) || 450) : Infinity);
   const items = [];
   // todos os animais das alocações escolhidas entram nos camiões; os já acima do peso máximo saem logo nos primeiros (e ficam também no alerta)
@@ -763,16 +766,20 @@ function planAngus() {
   if (GA.grp === 'angus' && pw > 0) {
     // refazer os camiões semana a semana: em cada carga vai o grupo com os animais mais pesados, cheio até à carga máxima com o peso previsto nessa data
     const pools = {}; trucks.concat(rest).forEach((tk) => { (pools[tk.key] = pools[tk.key] || []).push(...tk.list); });
-    const met = (tk) => { tk.kg = tk.list.reduce((s, x) => s + kgAt(x.a, tk.date), 0); tk.n = tk.list.length; tk.nM = tk.list.filter((x) => x.a.m).length; tk.over = 0; tk.under = 0; tk.oldW = tk.list.filter((x) => oldW(x.a) !== null && oldW(x.a) > W_OLD).length; tk.fris = tk.key.indexOf('FR') === 0; tk.noCert = tk.list.filter((x) => !x.a.cert).length; tk.fill = tk.kg / cap; return tk; };
-    const nt = []; let i = 0;
-    for (let guard = 0; guard < 2000; guard++) {
-      const d = gWorkAdd(S0, Math.floor((i % pw) * 5 / pw)) + Math.floor(i / pw) * 7; let best = null; // camiões da mesma semana em dias diferentes (seg. a sex.)
-      Object.keys(pools).forEach((k) => { const pl = pools[k].slice().sort((x, y) => kgAt(y.a, d) - kgAt(x.a, d)); if (!pl.length) return; const list = []; let kg = 0;
-        for (const o of pl) { const w = kgAt(o.a, d); if (list.length && kg + w > cap) break; list.push(o); kg += w; }
-        if (list.length === pl.length && kg < cap * 0.9) return; const av = kg / list.length; if (!best || av > best.av) best = { k, list, av }; });
-      if (!best) break; const ids = new Set(best.list.map((o) => o.a.id)); pools[best.k] = pools[best.k].filter((o) => !ids.has(o.a.id)); nt.push(met({ key: best.k, date: d, list: best.list })); i++;
+    const met = (tk) => { tk.kg = tk.list.reduce((s, x) => s + kgAt(x.a, tk.date), 0); tk.n = tk.list.length; tk.nM = tk.list.filter((x) => x.a.m).length; tk.over = 0; tk.under = tk.list.filter((x) => kgAt(x.a, tk.date) < rng(x.a)[0]).length; tk.oldW = tk.list.filter((x) => oldW(x.a) !== null && oldW(x.a) > W_OLD).length; tk.fris = tk.key.indexOf('FR') === 0; tk.noCert = tk.list.filter((x) => !x.a.cert).length; tk.fill = tk.kg / cap; return tk; };
+    const rOf = {}; items.forEach((o) => { rOf[o.a.id] = o.r; }); const ready = (o, d) => (rOf[o.a.id] === undefined ? S0 : rOf[o.a.id]) <= d;
+    const nt = []; let lastD = S0;
+    for (let w = 0; w < 104; w++) {
+      const left = Object.keys(pools).filter((k) => pools[k].length); if (!left.length) break;
+      for (let j = 0; j < pw; j++) {
+        const d = gWorkAdd(S0, Math.floor(j * 5 / pw)) + w * 7; let best = null;
+        Object.keys(pools).forEach((k) => { const all = pools[k]; if (!all.length) return; const pl = all.filter((o) => ready(o, d)).sort((x, y) => kgAt(y.a, d) - kgAt(x.a, d)); if (!pl.length) return; const list = []; let kg = 0;
+          for (const o of pl) { const w2 = kgAt(o.a, d); if (list.length && kg + w2 > cap) break; list.push(o); kg += w2; }
+          if (list.length === pl.length && kg < cap * 0.9) return; const av = kg / list.length; if (!best || av > best.av) best = { k, list, av }; });
+        if (!best) break; const ids = new Set(best.list.map((o) => o.a.id)); pools[best.k] = pools[best.k].filter((o) => !ids.has(o.a.id)); nt.push(met({ key: best.k, date: d, list: best.list })); lastD = d;
+      }
     }
-    const dl = S0 + Math.ceil(nt.length / pw) * 7; const nr = Object.keys(pools).filter((k) => pools[k].length).map((k) => met({ key: k, date: dl, list: pools[k], rest: true }));
+    const nr = Object.keys(pools).filter((k) => pools[k].length).map((k) => { const pl = pools[k]; const dr = Math.max(lastD + 7, ...pl.map((o) => (rOf[o.a.id] === undefined ? S0 : rOf[o.a.id]))); return met({ key: k, date: dr, list: pl, rest: true }); });
     trucks.splice(0, trucks.length, ...nt); rest.splice(0, rest.length, ...nr);
   }
   heavy.sort((x, y) => (kgAt(y, TODAY) - rng(y)[1]) - (kgAt(x, TODAY) - rng(x)[1]));
@@ -826,11 +833,11 @@ function gMonthRender(P) {
 function renderAngus() {
   store.set('mdp-cargas-v3', GA);
   $('gGrpSeg').innerHTML = Object.keys(G_GRPS).map((k) => `<button type="button" class="btn" data-ggrp="${k}" aria-pressed="${GA.grp === k}" style="${GA.grp === k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : ''}">${esc(G_GRPS[k].label)}</button>`).join('');
-  $('gAllocLbl').textContent = GA.grp === 'esp' ? 'Alocações incluídas (secção Carcaças / Espanha do Quadro Alocações, sem as vendidas; as saídas já marcadas, observação e enfermaria começam desligadas)' : 'Alocações incluídas (secção Angus do Quadro Alocações) · Angus: sem limites de peso, os mais pesados saem primeiro';
-  [['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { if (document.activeElement !== $(id)) $(id).value = GA[k]; });
+  $('gAllocLbl').textContent = GA.grp === 'esp' ? 'Alocações incluídas (secção Carcaças / Espanha do Quadro Alocações, sem as vendidas; as saídas já marcadas, observação e enfermaria começam desligadas)' : 'Alocações incluídas (secção Angus do Quadro Alocações) · Angus: só entram nos camiões os animais com o peso de abate mínimo indicado (sem máximo), os mais pesados primeiro';
+  [['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { if (document.activeElement !== $(id)) $(id).value = GA.grp === 'angus' && /Max$|Avg$/.test(k) ? '' : gV(k); });
   if (document.activeElement !== $('gStart')) $('gStart').value = iso(gStart());
   if (document.activeElement !== $('gPerWeek')) $('gPerWeek').value = GA.perWeek || ''; $('gPerWeekF').hidden = GA.grp !== 'angus';
-  ['gMmin', 'gMmax', 'gFmin', 'gFmax', 'gFrMin', 'gFrMax', 'gFrAvg'].forEach((id) => { $(id).disabled = GA.grp === 'angus'; $(id).title = GA.grp === 'angus' ? 'Angus: sem limites de peso' : ''; });
+  ['gMmax', 'gFmax', 'gFrMax', 'gFrAvg'].forEach((id) => { $(id).disabled = GA.grp === 'angus'; $(id).placeholder = GA.grp === 'angus' ? 'sem máx.' : ''; $(id).title = GA.grp === 'angus' ? 'Angus: sem peso máximo' : ''; }); ['gMmin', 'gFmin', 'gFrMin'].forEach((id) => { $(id).disabled = false; $(id).title = GA.grp === 'angus' ? 'Angus: peso de abate mínimo para entrar num camião' : ''; });
   $('gMix').checked = !!GA.mix; $('gByAlloc').checked = !!GA.byAlloc; $('gExpSold').checked = GA.expSold !== false;
   const nSold = soldAnimals().length; $('gExpSold').parentElement.lastChild.textContent = 'Incluir na exportação o que já está vendido (' + nf(nSold) + ' animais)';
   const all = angusAllocs(); const ac = {}; DB.rows.forEach((a) => { const n = String(a.alloc).trim(); ac[n] = (ac[n] || 0) + 1; });
@@ -1036,7 +1043,7 @@ function renderDocs() {
       <li>Excluídos da exportação: risco, coabitantes, observação, enfermaria e alocados a Mercado Nacional / Espanha.</li>
       <li>Peso previsto = última pesagem + curva de GMD histórica (por peso e sexo); nos lotes a colocar desconta-se ${PREP}% de preparação.</li>
       <li>Marrocos: limite de 24 meses é regra interna (o certificado DGAV de 10-10-2025 não tem limite de idade). Angus não vai para Marrocos.</li>
-      <li>Angus para abate: sem limites de peso, os mais pesados primeiro.</li>
+      <li>Angus para abate: só saem animais com o peso de abate mínimo indicado na Programação de cargas (sem máximo), os mais pesados primeiro.</li>
       <li>Folhas de campo: lotes até 110 animais, diferença de peso médio até 15%; os que ficam não se juntam aos alocados.</li>
     </ul>
     <div class="tablewrap" style="margin-top:8px"><table style="min-width:560px"><thead><tr><th>Mercado</th><th>Idade</th><th class="num">Língua azul (dias)</th><th class="num">DHE (dias)</th><th class="num">Viagem</th></tr></thead><tbody>${mkRows}</tbody></table></div></details>
@@ -2304,7 +2311,7 @@ function renderCompare() {
   $('cmpStop').onclick = () => { CMP_NAME = ''; CMP = null; renderCompare(); };
 }
 $('cmpRun').onclick = runCompare;
-[['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { $(id).addEventListener('change', (e) => { GA[k] = e.target.value; renderAngus(); }); });
+[['gCap', 'cap'], ['gMmin', 'mMin'], ['gMmax', 'mMax'], ['gFmin', 'fMin'], ['gFmax', 'fMax'], ['gFrMin', 'frMin'], ['gFrMax', 'frMax'], ['gFrAvg', 'frAvg']].forEach(([id, k]) => { $(id).addEventListener('change', (e) => { GA[gK(k)] = e.target.value; renderAngus(); }); });
 $('gStart').addEventListener('change', (e) => { GA.start = e.target.value; renderAngus(); });
 $('gPerWeek').addEventListener('change', (e) => { GA.perWeek = e.target.value; renderAngus(); });
 $('gMix').onchange = (e) => { GA.mix = e.target.checked; renderAngus(); };
