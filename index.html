@@ -2125,10 +2125,31 @@ function resEditSave() {
   store.set('mdp-reservas-v1', reservas); RES_EDIT = null; S.pensOff = []; sel = new Set(); $('dealName').value = ''; render();
   if (typeof alertMsg === 'function') alertMsg('Alocação «' + r.name + '» reajustada: ' + nf(r.ids.length) + ' animais.');
 }
+// listagens: o texto (separado por ;) é convertido num ficheiro Excel (.xlsx) com números e datas reais
+function csvRows(text, sep) {
+  const out = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) { const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+    if (c === '"') q = true; else if (c === sep) { row.push(f); f = ''; } else if (c === '\n') { row.push(f); out.push(row); row = []; f = ''; } else if (c !== '\r') f += c; }
+  if (f !== '' || row.length) { row.push(f); out.push(row); }
+  return out;
+}
+function xlsxCell(v) {
+  const t = String(v).trim(); if (t === '') return '';
+  if (/^-?(0|[1-9]\d{0,14})([.,]\d+)?$/.test(t)) return Number(t.replace(',', '.'));
+  let m = t.match(/^(\d{2})-(\d{2})-(\d{4})$/); if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+  m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/); if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  return t;
+}
 function download(name, text) {
-  const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  const aoa = csvRows(String(text).replace(/^\ufeff/, ''), ';').map((r, i) => (i ? r.map(xlsxCell) : r));
+  const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true, dateNF: 'dd-mm-yyyy' });
+  const nC = aoa.reduce((m, r) => Math.max(m, r.length), 0);
+  ws['!cols'] = Array.from({ length: nC }, (_, c) => ({ wch: Math.min(45, Math.max(8, ...aoa.slice(0, 300).map((r) => (r[c] instanceof Date ? 10 : String(r[c] == null ? '' : r[c]).length + 1)))) }));
+  if (aoa.length > 1 && nC) ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: nC - 1 } }) };
+  Object.keys(ws).forEach((k) => { const c = ws[k]; if (c && c.t === 'd') c.z = 'dd-mm-yyyy'; });
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Listagem');
+  XLSX.writeFile(wb, String(name).replace(/\.csv$/i, '') + '.xlsx', { cellDates: true });
 }
 const q = (v) => { const s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 
@@ -2219,7 +2240,7 @@ $('expBtn').onclick = () => {
   const head = ['N.º SIA', 'Sexo', 'Idade à saída (meses)', 'Exploração', 'Parque', 'Raça', 'Pontuação genética', 'Peso previsto à saída (kg)', 'Quarentena', 'Data de fecho da quarentena', 'Quarentena cumprida a (35 dias)', '2.ª parte protocolo', 'Pode sair a partir de', 'Última pesagem', 'Dias desde a última pesagem', 'Alocação atual', 'Suplente (margem)'];
   const lines = [head.join(';')].concat(src.map((o) => ['PT' + o.a.id, o.a.m ? 'M' : 'F', o.age, o.a.farm, o.a.g, o.a.breed, o.a.pont ? pontLbl(o.a.pont) : '', o.kg || '', o.qs === 'ok' ? 'Cumprida' : (o.qs === 'cand' ? 'Entrar até ' + fmt(lastQ) : 'Não exigida'), o.a.q >= 0 ? fmt(o.a.q) : '', o.a.q >= 0 ? fmt(o.a.q + 35) : '', o.ps && o.an ? o.an.t : '', fmt(o.earliest), o.a.wd > 0 ? fmt(o.a.wd) : '', oldW(o.a) === null ? '' : oldW(o.a) + (oldW(o.a) > 60 ? ' (mais de 60 dias)' : ''), o.a.alloc, o.spare ? 'Sim' : ''].map(q).join(';')));
   const name = 'Disponiveis_' + lastM.label.split(' ')[0] + '_saida_' + fmt(lastL) + '.csv';
-  download(name, lines.join('\r\n')); $('expMsg').textContent = name + ' (' + nf(src.length) + ' animais)';
+  download(name, lines.join('\r\n')); $('expMsg').textContent = name.replace(/\.csv$/i, '.xlsx') + ' (' + nf(src.length) + ' animais)';
 };
 $('expDeals').onclick = () => {
   if (!deals.length) { alertMsg('Ainda não há negócios fechados.'); return; }
